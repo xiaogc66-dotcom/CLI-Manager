@@ -1,0 +1,62 @@
+name: Build Windows Exe
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "build-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Tauri app (NSIS installer)
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: npm run tauri:build:local -- --bundles nsis
+
+      - name: Package Windows portable ZIP
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          .\scripts\package-portable.ps1 -Version $version -SourceDir "src-tauri/target/local/release" -OutputDir "dist/portable"
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-manager-windows-installer
+          path: src-tauri/target/local/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Upload Windows portable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: cli-manager-windows-portable
+          path: dist/portable/*.zip
+          if-no-files-found: error
