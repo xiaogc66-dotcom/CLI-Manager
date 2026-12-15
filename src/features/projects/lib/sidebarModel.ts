@@ -19,6 +19,8 @@ export interface SidebarProps {
   projectScopedTerminalViewEnabled?: boolean;
   terminalScope?: TerminalScope;
   onTerminalScopeChange?: (scope: TerminalScope) => void;
+  /** 点击侧边栏任务时定位到目标终端（含项目作用域切换与窗口聚焦）。 */
+  onActivateSession?: (sessionId: string) => void | Promise<void>;
 }
 
 export const SIDEBAR_COLLAPSED_WIDTH = 64;

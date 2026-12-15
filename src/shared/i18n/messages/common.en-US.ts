@@ -101,6 +101,7 @@ export const en: Record<keyof typeof zh, string> = {
   "workspaceLayout.controls.hideWorkspanTabs": "Hide Workspan tab bar",
   "workspaceLayout.controls.tabsTop": "Place tabs at the top",
   "workspaceLayout.controls.tabsBottom": "Place tabs at the bottom",
+  "workspaceLayout.controls.tabsSidebar": "Place the task list in the sidebar",
   "workspaceLayout.controls.workspanUnavailable": "No Workspan tabs are currently available",
   "workspaceLayout.controls.reset": "Reset workspace layout",
   "dialogs.closeConfirm.title": "You clicked the close button. What would you like to do?",

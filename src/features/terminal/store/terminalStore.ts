@@ -12,6 +12,7 @@ import { parseWslPath } from "../../../shared/lib/wslPaths";
 import { normalizeDirectCodexStartupCommand } from "../../projects/api/projectStartupCommand";
 import { useSettingsStore } from "../../../shared/preferences/settingsStore";
 import { useSessionStore } from "../api/sessionStore";
+import { uniquifySessionTitle } from "../api/sessionAutoTitle";
 import { requestWorkspaceViewClose } from "../api/workspaceViewLifecycle";
 import { getOsPlatform, normalizeShellKey } from "../../../shared/platform/shell";
 import { parseProjectEnvVars } from "../../providers/api/providerSwitching";
@@ -282,7 +283,9 @@ export const useTerminalStore = create<TerminalStore>((set, get, api) => {
       }
 
       const state = get();
-      const newSessions = [...state.sessions, session];
+      const finalTitle = uniquifySessionTitle(state.sessions.map((item) => item.title), session.title);
+      const titledSession = finalTitle === session.title ? session : { ...session, title: finalTitle };
+      const newSessions = [...state.sessions, titledSession];
       let workspans: TerminalWorkspan[];
       let activeWorkspanId: string;
       const workspanEnabled = useSettingsStore.getState().workspanEnabled;
@@ -626,15 +629,18 @@ export const useTerminalStore = create<TerminalStore>((set, get, api) => {
       persistWorkspanState(workspans, owner.id, state.sessions);
     },
 
-    renameSession: (id, title) => {
+    renameSession: (id, title, options) => {
       const trimmed = title.trim();
       if (!trimmed) return;
+      // 用户手动重命名标记为 custom，后续 prompt 自动命名与项目重命名级联都不会覆盖它。
+      const markCustom = options?.custom !== false;
       let changed = false;
       const nextSessions = get().sessions.map((session) => {
         if (session.id !== id) return session;
-        if (session.title === trimmed) return session;
+        const titleSource = markCustom ? "custom" as const : session.titleSource;
+        if (session.title === trimmed && session.titleSource === titleSource) return session;
         changed = true;
-        return { ...session, title: trimmed };
+        return { ...session, title: trimmed, titleSource };
       });
       if (!changed) return;
       set({ sessions: nextSessions });
@@ -754,7 +760,11 @@ export const useTerminalStore = create<TerminalStore>((set, get, api) => {
       }
 
       const paneResult = splitPaneLeaf(currentOwner.paneTree, currentTargetPane.id, direction, splitSessionId, createPaneId);
-      const newSessions = [...currentState.sessions, splitSession];
+      const splitFinalTitle = uniquifySessionTitle(currentState.sessions.map((item) => item.title), splitSession.title);
+      const titledSplitSession = splitFinalTitle === splitSession.title
+        ? splitSession
+        : { ...splitSession, title: splitFinalTitle };
+      const newSessions = [...currentState.sessions, titledSplitSession];
       const workspans = updateTerminalWorkspan(currentState.workspans, currentOwner.id, (workspan) => (
         syncTerminalWorkspanLayout(workspan, paneResult.tree, paneResult.activePaneId, splitSessionId)
       ));

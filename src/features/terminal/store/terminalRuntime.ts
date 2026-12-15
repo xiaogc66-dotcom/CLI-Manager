@@ -25,6 +25,7 @@ import {
   type TabStatusSources, type SubagentTranscriptSubscribeResult, type PtyStatusPayload, type CliHookPayload,
 } from "../types/terminalStoreTypes";
 import { buildWorkspanMirror, persistWorkspanState, isPersistableSession } from "../lib/terminalStoreLayout";
+import { buildPromptSessionTitle, uniquifySessionTitle } from "../api/sessionAutoTitle";
 import {
   hasCodexTerminalEvent, trimOptional, inferWslDistroFromCwd, resolveHookWslDistroName,
   isSameTranscriptPath, hashString, buildSubagentTitle, resolveSubagentTranscriptSource,
@@ -83,6 +84,26 @@ export function createTerminalRuntime(
   }
 
   let saveActiveIdTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** 首个用户 prompt 到达时给仍是默认标题的终端自动命名（类 Codex 会话标题）。 */
+  function applyPromptAutoTitle(tabId: string, message: string | null | undefined) {
+    const promptTitle = buildPromptSessionTitle(message);
+    if (!promptTitle) return;
+    const state = get();
+    const target = state.sessions.find((session) => session.id === tabId);
+    if (!target || target.titleSource !== undefined) return;
+    const title = uniquifySessionTitle(
+      state.sessions.filter((session) => session.id !== tabId).map((session) => session.title),
+      promptTitle,
+    );
+    const sessions = state.sessions.map((session) => (
+      session.id === tabId ? { ...session, title, titleSource: "prompt" as const } : session
+    ));
+    set({ sessions });
+    void queueSshSessionPersistence(sessions).catch((error) => {
+      logWarn("Failed to persist auto session title", { sessionId: tabId, error });
+    });
+  }
 
   let paneIdSeq = 0;
 
@@ -638,35 +659,48 @@ export function createTerminalRuntime(
           reason: resolution.reason,
         });
       }
+      if (payload.event === "UserPromptSubmit") {
+        applyPromptAutoTitle(tabId, payload.message);
+      }
       const cliSessionId = payload.sessionId?.trim();
       const remoteTranscriptRef = payload.environmentType === "ssh" ? payload.remoteTranscriptRef?.trim() : undefined;
       const cliReasoningEffort = payload.reasoningEffort?.trim();
       const hookWslDistroName = resolveHookWslDistroName(payload);
       let boundNewCliSessionId = false;
       if ((cliSessionId || remoteTranscriptRef || cliReasoningEffort) && get().sessions.some((session) => session.id === tabId)) {
-        set((state) => ({
-          sessions: state.sessions.map((session) => {
+        set((state) => {
+          let targetChanged = false;
+          const sessions = state.sessions.map((session) => {
             if (session.id !== tabId) return session;
             const cliSessionRebind = resolveCliSessionRebind(session.cliSessionId, cliSessionId);
             if (cliSessionRebind.changed) {
               boundNewCliSessionId = true;
             }
+            const nextRemoteTranscriptRef = remoteTranscriptRef && session.remoteTranscriptRef !== remoteTranscriptRef
+              ? remoteTranscriptRef
+              : undefined;
+            const nextCliReasoningEffort = cliReasoningEffort && session.cliReasoningEffort !== cliReasoningEffort
+              ? cliReasoningEffort
+              : undefined;
+            // 发行版只在 hook 进程环境里可得（WSL_DISTRO_NAME），落到会话上供能力诊断等请求组装读取。
+            const nextWslDistroName = hookWslDistroName && session.wslDistroName !== hookWslDistroName
+              ? hookWslDistroName
+              : undefined;
+            if (!cliSessionRebind.changed && !nextRemoteTranscriptRef && !nextCliReasoningEffort && !nextWslDistroName) {
+              return session;
+            }
+            targetChanged = true;
             return {
               ...session,
               ...(cliSessionRebind.changed ? { cliSessionId: cliSessionRebind.cliSessionId } : {}),
-              ...(remoteTranscriptRef && session.remoteTranscriptRef !== remoteTranscriptRef
-                ? { remoteTranscriptRef }
-                : {}),
-              ...(cliReasoningEffort && session.cliReasoningEffort !== cliReasoningEffort
-                ? { cliReasoningEffort }
-                : {}),
-              // 发行版只在 hook 进程环境里可得（WSL_DISTRO_NAME），落到会话上供能力诊断等请求组装读取。
-              ...(hookWslDistroName && session.wslDistroName !== hookWslDistroName
-                ? { wslDistroName: hookWslDistroName }
-                : {}),
+              ...(nextRemoteTranscriptRef ? { remoteTranscriptRef: nextRemoteTranscriptRef } : {}),
+              ...(nextCliReasoningEffort ? { cliReasoningEffort: nextCliReasoningEffort } : {}),
+              ...(nextWslDistroName ? { wslDistroName: nextWslDistroName } : {}),
             };
-          }),
-        }));
+          });
+          // 字段无变化时返回原 state，避免 sessions 引用变化引发整条订阅链重渲染。
+          return targetChanged ? { sessions } : state;
+        });
         const boundSession = get().sessions.find((session) => session.id === tabId);
         const persistedSession = useSessionStore.getState().sessions.find((session) => session.id === tabId);
         const persistedCliSessionRebind = resolveCliSessionRebind(persistedSession?.cliSessionId, cliSessionId);

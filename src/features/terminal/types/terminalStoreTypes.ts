@@ -254,7 +254,7 @@ export interface TerminalStore {
   moveSessionToPane: (sessionId: string, targetPaneId: string, beforeSessionId?: string) => void;
   detachSessionToWorkspan: (sessionId: string, insertAt?: number) => void;
   splitSessionToPaneEdge: (sessionId: string, targetPaneId: string, edge: TerminalPaneDropEdge) => void;
-  renameSession: (id: string, title: string) => void;
+  renameSession: (id: string, title: string, options?: { custom?: boolean }) => void;
   splitTerminal: (sessionId: string, direction: TerminalPaneSplitDirection, options?: SplitTerminalOptions) => Promise<string | null>;
   openFileEditorPane: (project: Project) => string;
   openSyncedHistoryPane: (group: SyncedHistoryGroup, project?: Project) => Promise<string>;

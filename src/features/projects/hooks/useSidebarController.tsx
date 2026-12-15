@@ -19,6 +19,7 @@ import { resolveHistoryProjectPath } from "../../history/api/historyProjectPaths
 import { shouldSidebarBootstrapProjects } from "../lib/projectLoadPolicy";
 import { projectWithWorktreePath, projectWithWorktreeProviderOverrides } from "../../terminal/api/terminalProject";
 import { ALL_TERMINALS_SCOPE, collectProjectIdsForGroup, sessionMatchesTerminalScope } from "../../terminal/api/terminalScope";
+import { resolveProjectRenameTabTitle } from "../../terminal/api/sessionAutoTitle";
 import { isSshGrokHistoryUnsupported, isSshHistorySourceUnsupported, projectSupportsCapability, type ProjectCapability } from "../api/projectCapabilities";
 import { worktreeListCollapseId, type TreeActions } from "../components/TreeContext";
 import { toast } from "sonner";
@@ -49,6 +50,7 @@ export function useSidebarController({
   projectScopedTerminalViewEnabled = true,
   terminalScope = ALL_TERMINALS_SCOPE,
   onTerminalScopeChange,
+  onActivateSession,
 }: SidebarProps) {
   const { t } = useI18n();
   const rejectUnsupportedCapability = useCallback((project: Project, capability: ProjectCapability) => {
@@ -1353,9 +1355,12 @@ export function useSidebarController({
     (projectId: string, title: string) => {
       sessions
         .filter((session) => session.projectId === projectId && !session.worktreeId && (session.kind ?? "pty") === "pty")
-        .forEach((session) => renameSession(session.id, title));
+        .forEach((session) => {
+          const nextTitle = resolveProjectRenameTabTitle(session, title, projects);
+          if (nextTitle) renameSession(session.id, nextTitle, { custom: false });
+        });
     },
-    [renameSession, sessions]
+    [projects, renameSession, sessions]
   );
 
   const handleProjectRenameConfirm = useCallback(
@@ -1901,6 +1906,7 @@ export function useSidebarController({
     expandSidebar,
     onOpenSettings,
     onOpenStats,
+    onActivateSession,
     sidebarToolbarVisibility,
     contextMenu,
     menuPos,

@@ -47,15 +47,22 @@ test("bottom overflow list opens toward the terminal content", () => {
   assert.match(tabBarSource, /WORKSPAN_TABBAR_END_DROP_ID/);
 });
 
-test("the persisted layout contract keeps top as the default and validates bottom", () => {
+test("the persisted layout contract defaults the task list to the sidebar and validates dock positions", () => {
   assert.match(layoutSource, /workspanTabBarPosition: WorkspanTabBarPosition/);
   assert.match(layoutSource, /workspanTabBarVisible: boolean/);
-  assert.match(layoutSource, /workspanTabBarPosition: "top"/);
+  assert.match(layoutSource, /workspanTabBarPosition: "sidebar"/);
   assert.match(layoutSource, /raw\.workspanTabBarPosition === "bottom"/);
   assert.match(controlsSource, /workspanTabBarPosition/);
   assert.match(menuSource, /workspaceLayout\.controls\.reset/);
+  assert.match(menuSource, /workspaceLayout\.controls\.tabsSidebar/);
   assert.match(i18nSource, /"workspaceLayout\.controls\.tabsTop": "Tab 栏置于顶部"/);
   assert.match(i18nSource, /"workspaceLayout\.controls\.tabsBottom": "Place tabs at the bottom"/);
+});
+
+test("sidebar task position hides the top Workspan strip except in terminal fullscreen", () => {
+  assert.match(tabsSource, /workspanTabBarPosition !== "sidebar" \|\| fullscreen/);
+  assert.match(tabsSource, /const workspanTabBarDockPosition = workspanTabBarPosition === "bottom" \? "bottom" : "top"/);
+  assert.match(layoutComponentSource, /position: WorkspanTabBarDockPosition/);
 });
 
 test("pane-level terminal tab ownership remains outside the top-level docking slot", () => {

@@ -417,6 +417,9 @@ export type TreeNode =
 
 export type TerminalSessionKind = "pty" | "subagent-transcript" | "file-editor" | "synced-history" | "worktree-conflict";
 
+/** 终端标签标题来源：prompt=首个用户 prompt 自动命名；custom=用户手动重命名；缺省为创建时的默认标题。 */
+export type TerminalSessionTitleSource = "prompt" | "custom";
+
 export interface NativeProviderLaunchSnapshot {
   appType: "claude" | "codex" | "grokbuild";
   providerId: string;
@@ -459,6 +462,7 @@ export interface TerminalSession {
   projectId?: string;
   worktreeId?: string;
   title: string;
+  titleSource?: TerminalSessionTitleSource;
   // 重建 PTY 必需参数
   cwd?: string;
   shell?: string | null;

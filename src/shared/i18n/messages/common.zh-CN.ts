@@ -57,6 +57,7 @@ export const zh = {
   "workspaceLayout.controls.hideWorkspanTabs": "隐藏 Workspan Tab 栏",
   "workspaceLayout.controls.tabsTop": "Tab 栏置于顶部",
   "workspaceLayout.controls.tabsBottom": "Tab 栏置于底部",
+  "workspaceLayout.controls.tabsSidebar": "任务列表显示在侧边栏",
   "workspaceLayout.controls.workspanUnavailable": "当前没有可用的 Workspan Tab",
   "workspaceLayout.controls.reset": "恢复默认布局",
   "dialogs.closeConfirm.title": "您点击了关闭按钮，您想要：",

@@ -227,6 +227,15 @@ export function WorkspaceLayoutMenu({
         >
           {t("workspaceLayout.controls.tabsBottom")}
         </LayoutMenuButton>
+        <LayoutMenuButton
+          icon={<PanelLeft size={15} />}
+          checked={workspanTabBarPosition === "sidebar"}
+          disabled={workspanDisabled}
+          radio
+          onClick={() => runAndClose(() => onSetWorkspanTabBarPosition("sidebar"))}
+        >
+          {t("workspaceLayout.controls.tabsSidebar")}
+        </LayoutMenuButton>
 
         {workspanDisabled && (
           <div className="workspace-layout-menu-hint">{t("workspaceLayout.controls.workspanUnavailable")}</div>

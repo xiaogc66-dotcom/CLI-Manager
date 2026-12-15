@@ -585,18 +585,19 @@ const { sessions, activeSessionId } = useTerminalStore();
 
 ```typescript
 interface WorkspaceLayoutSettings {
-  version: 3;
+  version: 4;
   projectSidebarSide: "left" | "right";
   terminalSidePanelSide: "left" | "right";
   terminalSidePanelVisible: boolean;
-  workspanTabBarPosition: "top" | "bottom";
+  workspanTabBarPosition: "top" | "bottom" | "sidebar";
   workspanTabBarVisible: boolean;
 }
 ```
 
 **Contracts**:
 
-- `migrateWorkspaceLayout(value: unknown)` validates every field and migrates old/missing values to project-sidebar-left, auxiliary-panel-right, Workspan-top, with both visibility flags `true`.
+- `migrateWorkspaceLayout(value: unknown)` validates every field and migrates old/missing values to project-sidebar-left, auxiliary-panel-right, Workspan-sidebar, with both visibility flags `true`. Legacy v3-and-earlier `"top"` values migrate once to `"sidebar"` so the task list moves to the left sidebar by default.
+- `workspanTabBarPosition === "sidebar"` renders the workspan task list (`SidebarTaskList`) in the expanded project sidebar grouped by project hierarchy, and hides the top/bottom `WorkspanTabBar` strip; terminal fullscreen falls back to the top strip because the sidebar is hidden there.
 - `App` uses `projectSidebarSide` only to change the flex order of the project sidebar and terminal main area. It must not move or recreate a PTY, pane tree, terminal panel, or history workspace.
 - A right-docked project sidebar mirrors its separator, collapse affordance, and width-resize calculation to the edge facing the terminal; `sidebarWidth` and collapse state remain the existing `Sidebar` state.
 - `terminalSidePanelSide` independently controls the auxiliary panel frames. Its action rail follows the same side and sits on the outer edge, remaining the entry point for restoring a hidden auxiliary region; side-opening popovers must follow the action rail.

@@ -124,6 +124,10 @@ export function TerminalTabsView({
   sessions,
   handleNewTab,
 }: ReturnType<typeof useTerminalTabsController>) {
+  // "sidebar" 模式下 Workspan 任务列表改由左侧项目侧边栏展示，顶部/底部不再渲染 Tab 栏；
+  // 终端全屏时侧边栏会被隐藏，回退为顶部 Tab 栏保证仍可切换任务。
+  const workspanTabBarDockPosition = workspanTabBarPosition === "bottom" ? "bottom" : "top";
+  const showTopTabBar = workspanEnabled && (workspanTabBarPosition !== "sidebar" || fullscreen);
   return (
     <div
       className="ui-terminal-tabs-shell flex h-full min-h-0 flex-col"
@@ -335,11 +339,11 @@ export function TerminalTabsView({
                 onDragEnd={handleDragEnd}
               >
                 <WorkspanTerminalLayout
-                  position={workspanTabBarPosition}
+                  position={workspanTabBarDockPosition}
                   tabBarVisible={workspanTabBarVisible}
-                  tabBar={workspanEnabled ? (
+                  tabBar={showTopTabBar ? (
                     <WorkspanTabBar
-                    position={workspanTabBarPosition}
+                    position={workspanTabBarDockPosition}
                     models={workspanTabModels}
                     overflow={workspanTabOverflow}
                     listOpen={workspanTabListOpen}

@@ -68,7 +68,7 @@ export function WorkspaceLayoutControls() {
       projectSidebarSide: "left",
       terminalSidePanelSide: "right",
       terminalSidePanelVisible: true,
-      workspanTabBarPosition: "top",
+      workspanTabBarPosition: "sidebar",
       workspanTabBarVisible: true,
     });
     if (sidebarState.collapsed) requestSidebarExpand();

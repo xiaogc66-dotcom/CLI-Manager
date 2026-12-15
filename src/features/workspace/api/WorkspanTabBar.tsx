@@ -4,7 +4,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, horizontalListSortingStrategy } from "@dnd-kit/sortable";
 import type { CliToolIconKey } from "../../../shared/lib/cliTools";
 import { WORKSPAN_DRAG_PREFIX } from "./dragInteraction";
-import type { WorkspanTabBarPosition } from "../../../shared/lib/workspaceLayout";
+import type { WorkspanTabBarDockPosition } from "../../../shared/lib/workspaceLayout";
 import type { TerminalSession } from "../../../shared/types/index";
 import type { TabNotificationState } from "../../terminal/state";
 import type { TerminalWorkspan } from "../../terminal/api/terminalWorkspan";
@@ -33,7 +33,7 @@ export interface WorkspanTabOverflowState {
 }
 
 interface WorkspanTabBarProps {
-  position: WorkspanTabBarPosition;
+  position: WorkspanTabBarDockPosition;
   models: readonly WorkspanTabModel[];
   overflow: WorkspanTabOverflowState;
   listOpen: boolean;

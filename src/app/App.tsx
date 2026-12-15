@@ -1836,6 +1836,7 @@ function App() {
             <Sidebar
               onOpenSettings={handleOpenSettings}
               onOpenStats={handleOpenStats}
+              onActivateSession={handleActivateHookNotificationTarget}
               compactMode
               dockSide={projectSidebarSide}
               projectScopedTerminalViewEnabled={projectScopedTerminalViewEnabled}
@@ -1852,6 +1853,7 @@ function App() {
               <Sidebar
                 onOpenSettings={handleOpenSettings}
                 onOpenStats={handleOpenStats}
+                onActivateSession={handleActivateHookNotificationTarget}
                 dockSide={projectSidebarSide}
                 projectScopedTerminalViewEnabled={projectScopedTerminalViewEnabled}
                 terminalScope={terminalScope}

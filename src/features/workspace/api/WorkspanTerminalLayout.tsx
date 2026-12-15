@@ -1,8 +1,8 @@
 import { Fragment, type ReactNode } from "react";
-import type { WorkspanTabBarPosition } from "../../../shared/lib/workspaceLayout";
+import type { WorkspanTabBarDockPosition } from "../../../shared/lib/workspaceLayout";
 
 interface WorkspanTerminalLayoutProps {
-  position: WorkspanTabBarPosition;
+  position: WorkspanTabBarDockPosition;
   tabBar: ReactNode;
   tabBarVisible: boolean;
   children: ReactNode;

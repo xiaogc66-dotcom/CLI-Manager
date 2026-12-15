@@ -8,6 +8,7 @@ import { logError, logWarn } from "../../../shared/platform/logger";
 import type { CliHookPayload, CliHookEventName } from "../state";
 import { resolveCliHookStatus } from "../lib/terminalStatus";
 import { ReplayPatchCache, retainReplayEvents } from "./replayMemory";
+import { buildPromptSessionTitle } from "./sessionAutoTitle";
 
 export type ReplayEventKind =
   | "session"
@@ -329,15 +330,6 @@ function mapEvent(row: ReplayEventRow): ReplayEvent {
     tags: parseJsonArray(row.tags_json),
     payload,
   };
-}
-
-function buildPromptSessionTitle(message: string | null | undefined): string | null {
-  const trimmed = trimOptional(message);
-  if (!trimmed) return null;
-  const normalized = trimmed.replace(/\s+/g, " ").trim();
-  if (!normalized) return null;
-  const maxLength = 72;
-  return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3).trimEnd()}...`;
 }
 
 function buildSourceSessionTitle(source: string | null | undefined): string {
