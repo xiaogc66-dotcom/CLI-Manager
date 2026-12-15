@@ -547,9 +547,12 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
     }, 80);
   };
   const processCodexCursorVisibility = (text: string) => {
-    const plainText = text.replace(ANSI_CSI_SEQUENCE_PATTERN, "");
-    if (CODEX_OUTPUT_SIGNATURE_PATTERN.test(plainText)) {
-      codexSessionDetectedRef.current = true;
+    // 识别为 Codex 会话后不再对每个输出块做整段 ANSI 清洗。
+    if (!codexSessionDetectedRef.current) {
+      const plainText = text.replace(ANSI_CSI_SEQUENCE_PATTERN, "");
+      if (CODEX_OUTPUT_SIGNATURE_PATTERN.test(plainText)) {
+        codexSessionDetectedRef.current = true;
+      }
     }
     if (!shouldHideCodexCursor()) return text;
     const cursorPattern = /\x1b\[\?25[hl]/g;

@@ -8,7 +8,7 @@ import { Copy, FolderGit2, GitBranch, RefreshCw, FolderOpen, Save } from "lucide
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { createPatch } from "diff";
-import type { HistoryFileChangeSummary, HistorySessionDetail, HistorySource, WorktreeRecord } from "../../../shared/types/index";
+import type { HistoryFileChangeSummary, HistorySessionDetail, HistorySource, TerminalSession, WorktreeRecord } from "../../../shared/types/index";
 import {
   fetchLatestProjectSessionDetail,
   fetchRemoteLatestProjectSessionDetail,
@@ -457,14 +457,18 @@ function SessionInfoCard({ session, statsSession, projectName, projectPath, curr
   );
 }
 
+const EMPTY_SESSIONS: TerminalSession[] = [];
+
 export function TerminalStatsPanel({ activeSessionId, open, visible = true, embedded = false }: TerminalStatsPanelProps) {
   const { t } = useI18n();
+  const panelActive = open && visible;
   const screenshotRef = useRef<HTMLElement>(null);
   const { canSave, saveSession, saveSessionDialog } = useSaveSessionToSidebar();
   const terminalStatsCardVisibility = useSettingsStore((state) => state.terminalStatsCardVisibility);
   const terminalStatsCardOrder = useSettingsStore((state) => state.terminalStatsCardOrder);
-  const terminalSessions = useTerminalStore((state) => state.sessions);
-  const statsPanelRefreshSeq = useTerminalStore((state) => state.statsPanelRefreshSeq);
+  // 隐藏时返回稳定常量，避免 sessions / hook 刷新序号变化驱动常驻挂载的隐藏面板重渲染与重算。
+  const terminalSessions = useTerminalStore((state) => (panelActive ? state.sessions : EMPTY_SESSIONS));
+  const statsPanelRefreshSeq = useTerminalStore((state) => (panelActive ? state.statsPanelRefreshSeq : 0));
   const projects = useProjectStore((state) => state.projects);
   const worktrees = useWorktreeStore((state) => state.worktrees);
 
@@ -583,7 +587,6 @@ export function TerminalStatsPanel({ activeSessionId, open, visible = true, embe
   // 已识别 CLI 来源但 Hook 尚未绑定 sessionId 时，不查询项目最近会话。
   const waitingForBoundSessionId = Boolean(sourceFilter) && (!boundCliSessionId || (isAgy && expectedDistro === null));
   const waitingForRemoteSessionId = isSshProject && !terminalSession?.cliSessionId?.trim();
-  const panelActive = open && visible;
   const boundSession = tokensBound ? latestSession : null;
   const agentCapabilities = useAgentCapabilities({
     terminalSession,

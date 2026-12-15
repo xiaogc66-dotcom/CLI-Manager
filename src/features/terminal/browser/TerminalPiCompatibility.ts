@@ -72,7 +72,8 @@ export function createPiTerminalCompatibility(
     },
     onFrame(frame, rawText, normalizedText) {
       const detectionText = `${detectionTail}${rawText}`;
-      if (!preserveOmpOutput && containsPiOutputSignature(detectionText)) activate();
+      // 已确认 Pi 会话后无需逐帧重复做签名扫描。
+      if (!piActive && !preserveOmpOutput && containsPiOutputSignature(detectionText)) activate();
       if (detectionText.includes(PI_DIAGNOSTIC_MARKER)) diagnostics.setActive(true);
       detectionTail = detectionText.slice(-DETECTION_TAIL_LIMIT);
       diagnostics.onFrame(frame, rawText, normalizedText);

@@ -35,9 +35,22 @@ const isOpenCodeToolValue = (value: string): boolean => (
   OPENCODE_TOOL_VALUES.has(value.trim().toLowerCase())
 );
 
+// 同一 outputHint（terminal 快照字符串）会随每帧 normalize / 每次渲染重复传入，缓存最近一次结果避免反复清洗整份快照。
+let cachedPiSignatureText: string | null = null;
+let cachedPiSignatureResult = false;
+
 const hasPiOutputSignature = (text: string): boolean => {
-  CSI_PATTERN.lastIndex = 0;
-  return PI_OUTPUT_SIGNATURE_PATTERN.test(text.replace(CSI_PATTERN, ""));
+  if (!text) return false;
+  if (text === cachedPiSignatureText) return cachedPiSignatureResult;
+  // 两个签名分支都包含 "pi"，先做无分配的快速预检，再清洗 ANSI CSI。
+  let result = false;
+  if (/pi/i.test(text)) {
+    CSI_PATTERN.lastIndex = 0;
+    result = PI_OUTPUT_SIGNATURE_PATTERN.test(text.replace(CSI_PATTERN, ""));
+  }
+  cachedPiSignatureText = text;
+  cachedPiSignatureResult = result;
+  return result;
 };
 
 export const createTerminalCliContext = (

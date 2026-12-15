@@ -4,6 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useProjectStore } from "../../projects/api/projectStore";
 import { useTemplateStore } from "../../prompts/api/templateStore";
 import { useTerminalStore } from "../../terminal/state";
+import type { TerminalSession } from "../../../shared/types/index";
 import { useSettingsStore } from "../../../shared/preferences/settingsStore";
 import { useHistoryStore } from "../../history/index";
 import { Dialog, DialogOverlay } from "../../../shared/ui/dialog";
@@ -50,6 +51,8 @@ function fuzzyMatch(text: string, queryLower: string): boolean {
   return qi === queryLower.length;
 }
 
+const EMPTY_SESSIONS: TerminalSession[] = [];
+
 export function CommandPalette() {
   const { isOpen, close } = useCommandPaletteStore();
   const [query, setQuery] = useState("");
@@ -60,7 +63,8 @@ export function CommandPalette() {
   const groups = useProjectStore((s) => s.groups);
   const getTemplatesForContext = useTemplateStore((s) => s.getForContext);
   const fetchTemplates = useTemplateStore((s) => s.fetchTemplates);
-  const sessions = useTerminalStore((s) => s.sessions);
+  // 面板关闭时不订阅 sessions，避免热状态变化驱动常驻挂载的面板重渲染。
+  const sessions = useTerminalStore((s) => (isOpen ? s.sessions : EMPTY_SESSIONS));
   const createSession = useTerminalStore((s) => s.createSession);
   const activeSessionId = useTerminalStore((s) => s.activeSessionId);
   const splitTerminal = useTerminalStore((s) => s.splitTerminal);

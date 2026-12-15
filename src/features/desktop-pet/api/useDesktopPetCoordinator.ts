@@ -31,8 +31,9 @@ import { logWarn } from "../../../shared/platform/logger";
 import { useProjectStore } from "../../projects/api/projectStore";
 import { useSessionStore } from "../../terminal/api/sessionStore";
 import { useSettingsStore } from "../../../shared/preferences/settingsStore";
-import { useTerminalStore } from "../../terminal/state";
+import { useTerminalStore, type TabNotificationState, type TabStatusDetails } from "../../terminal/state";
 import { useDaemonTaskInventory } from "../../terminal/api/daemonTaskInventory";
+import type { Project, TerminalSession } from "../../../shared/types/index";
 
 interface UseDesktopPetCoordinatorOptions {
   appReady: boolean;
@@ -40,6 +41,17 @@ interface UseDesktopPetCoordinatorOptions {
   onOpenSettings: () => void;
   onActivateSession: (sessionId: string) => Promise<void>;
 }
+
+// 桌宠未显示时使用这些稳定常量作为 selector 结果，避免 sessions 等热状态变化驱动 App 根组件重渲染。
+const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_SESSIONS: TerminalSession[] = [];
+const EMPTY_PET_TERMINAL_STATE = {
+  sessions: EMPTY_SESSIONS,
+  activeSessionId: null as string | null,
+  tabNotifications: {} as Record<string, TabNotificationState>,
+  tabStatusDetails: {} as Record<string, TabStatusDetails>,
+  ptyOutputActivityAt: {} as Record<string, number>,
+};
 
 export function useDesktopPetCoordinator({
   appReady,
@@ -51,8 +63,12 @@ export function useDesktopPetCoordinator({
   const desktopPet = useSettingsStore((state) => state.desktopPet);
   const settingsLoaded = useSettingsStore((state) => state.loaded);
   const updateSetting = useSettingsStore((state) => state.update);
-  const projects = useProjectStore((state) => state.projects);
-  const persistedSessions = useSessionStore((state) => state.sessions);
+  const petWindowVisible = appReady
+    && settingsLoaded
+    && desktopPet.enabled
+    && !(desktopPet.autoHideFullscreen && terminalFullscreen);
+  const projects = useProjectStore((state) => (petWindowVisible ? state.projects : EMPTY_PROJECTS));
+  const persistedSessions = useSessionStore((state) => (petWindowVisible ? state.sessions : EMPTY_SESSIONS));
   const {
     sessions,
     activeSessionId,
@@ -60,19 +76,15 @@ export function useDesktopPetCoordinator({
     tabStatusDetails,
     ptyOutputActivityAt,
   } = useTerminalStore(
-    useShallow((state) => ({
+    useShallow((state) => (petWindowVisible ? {
       sessions: state.sessions,
       activeSessionId: state.activeSessionId,
       tabNotifications: state.tabNotifications,
       tabStatusDetails: state.tabStatusDetails,
       ptyOutputActivityAt: state.ptyOutputActivityAt,
-    }))
+    } : EMPTY_PET_TERMINAL_STATE))
   );
   const [activityExpiryRevision, setActivityExpiryRevision] = useState(0);
-  const petWindowVisible = appReady
-    && settingsLoaded
-    && desktopPet.enabled
-    && !(desktopPet.autoHideFullscreen && terminalFullscreen);
   const { tasks: backgroundTasks } = useDaemonTaskInventory(petWindowVisible);
 
   useEffect(() => {

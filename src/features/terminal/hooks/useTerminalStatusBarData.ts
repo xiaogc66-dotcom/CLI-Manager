@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
-import type { HistoryStatsPayload, HistoryStatsSourceItem } from "../../../shared/types/index";
+import type { HistoryStatsPayload, HistoryStatsSourceItem, Project, TerminalSession } from "../../../shared/types/index";
 import type { TerminalStatusBarItemKey } from "../../../shared/preferences/settingsStore";
 import { fetchHistoryStatsPayload } from "../../history/index";
 import { useSystemResources, type SystemResourceSnapshotOptions } from "../../stats/api/useSystemResources";
@@ -8,7 +8,7 @@ import { deriveDesktopPetSnapshot, DESKTOP_PET_OUTPUT_ACTIVITY_TTL_MS } from "..
 import { useDaemonTaskInventory } from "../api/daemonTaskInventory";
 import { useSessionStore } from "../api/sessionStore";
 import { useProjectStore } from "../../projects/api/projectStore";
-import { useTerminalStore } from "../state";
+import { useTerminalStore, type TabNotificationState, type TabStatusDetails } from "../state";
 import { useAppMemory } from "./useAppMemory";
 import { resolveTerminalStatusBarDataNeeds } from "../api/terminalStatusBarItems";
 import { logWarn } from "../../../shared/platform/logger";
@@ -16,6 +16,15 @@ import { logWarn } from "../../../shared/platform/logger";
 const SYSTEM_POLL_INTERVAL_MS = 2000;
 const TOKEN_POLL_INTERVAL_MS = 60_000;
 const EMPTY_ACTIVITY: Record<string, number> = {};
+const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_SESSIONS: TerminalSession[] = [];
+const EMPTY_AI_SESSION_COUNTS_STATE = {
+  sessions: EMPTY_SESSIONS,
+  activeSessionId: null as string | null,
+  tabNotifications: {} as Record<string, TabNotificationState>,
+  tabStatusDetails: {} as Record<string, TabStatusDetails>,
+  ptyOutputActivityAt: EMPTY_ACTIVITY,
+};
 
 export interface StatusBarTokenTotals {
   input: number;
@@ -107,16 +116,17 @@ function useTodayTokenStats(enabled: boolean): StatusBarTokenStats | null {
 
 // 复用桌宠的状态归并（Hook + Shell OSC + 输出活跃度 + daemon 后台任务），只统计 AI 终端。
 function useAiSessionCounts(enabled: boolean) {
-  const projects = useProjectStore((state) => state.projects);
-  const persistedSessions = useSessionStore((state) => state.sessions);
+  // 未开启 AI 计数项时返回稳定常量，避免 hook 事件等热状态变化驱动状态栏重渲染。
+  const projects = useProjectStore((state) => (enabled ? state.projects : EMPTY_PROJECTS));
+  const persistedSessions = useSessionStore((state) => (enabled ? state.sessions : EMPTY_SESSIONS));
   const { sessions, activeSessionId, tabNotifications, tabStatusDetails, ptyOutputActivityAt } = useTerminalStore(
-    useShallow((state) => ({
+    useShallow((state) => (enabled ? {
       sessions: state.sessions,
       activeSessionId: state.activeSessionId,
       tabNotifications: state.tabNotifications,
       tabStatusDetails: state.tabStatusDetails,
-      ptyOutputActivityAt: enabled ? state.ptyOutputActivityAt : EMPTY_ACTIVITY,
-    }))
+      ptyOutputActivityAt: state.ptyOutputActivityAt,
+    } : EMPTY_AI_SESSION_COUNTS_STATE))
   );
   const { tasks: backgroundTasks } = useDaemonTaskInventory(enabled);
   const [activityExpiryRevision, setActivityExpiryRevision] = useState(0);

@@ -1255,11 +1255,16 @@ function OverviewCard({
   );
 }
 
+const EMPTY_REPLAY_SESSIONS: ReplaySession[] = [];
+const EMPTY_REPLAY_EVENTS_BY_SESSION: Record<string, ReplayEvent[]> = {};
+
 export function SessionReplayPanel({ activeSessionId, open, visible = true, onOpenHistoryMessage }: SessionReplayPanelProps) {
   const { t, language } = useI18n();
   const { panelStyle, accentStyle } = useTerminalPreviewTheme();
-  const sessions = useReplayStore((state) => state.sessions);
-  const eventsBySession = useReplayStore((state) => state.eventsBySession);
+  const panelActive = open && visible;
+  // 隐藏时返回稳定常量，避免每次 hook 事件写入事件的 store 变化驱动常驻挂载的隐藏面板重算。
+  const sessions = useReplayStore((state) => (panelActive ? state.sessions : EMPTY_REPLAY_SESSIONS));
+  const eventsBySession = useReplayStore((state) => (panelActive ? state.eventsBySession : EMPTY_REPLAY_EVENTS_BY_SESSION));
   const selectedSessionKey = useReplayStore((state) => state.selectedSessionKey);
   const loading = useReplayStore((state) => state.loading);
   const error = useReplayStore((state) => state.error);
@@ -1280,7 +1285,6 @@ export function SessionReplayPanel({ activeSessionId, open, visible = true, onOp
   const historyDetailRef = useRef<{ sessionKey: string; detail: LatestProjectSessionDetail } | null>(null);
   const remoteHistoryContextRef = useRef<SshAgentHistoryContext | null>(null);
   const lastHistoryLoadAtRef = useRef(0);
-  const panelActive = open && visible;
   const patchAction = useRef({ generation: 0, busy: false });
 
   useEffect(() => {
