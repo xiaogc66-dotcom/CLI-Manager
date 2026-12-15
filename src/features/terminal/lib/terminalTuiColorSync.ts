@@ -41,6 +41,14 @@ export function createTerminalTuiColorSyncController(
     // Hidden terminals still parse every PTY frame, but their TUI color scan only
     // affects rendered cells. Defer that expensive work until the tab is visible.
     if (!options.isVisible) return;
+    // 只有透明背景、浅色主题或配置了 TUI/文本颜色时才需要改写单元格；
+    // 深色不透明主题跳过逐帧视口扫描与状态维持。
+    const hasConfiguredColors = Boolean(
+      options.terminalTextColor?.trim()
+      || options.tuiUserColor?.trim()
+      || options.tuiAssistantColor?.trim(),
+    );
+    if (!options.isTransparent && !options.isLightTheme && !hasConfiguredColors) return;
     const context = options.getContext();
     if (isOmpTerminalContext(context)) return;
     const isClaudeContext = isClaudeTerminalContext(context);

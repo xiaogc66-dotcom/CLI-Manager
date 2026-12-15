@@ -109,6 +109,7 @@ test("hidden terminal skips direct TUI color scanning until it becomes visible",
   assert.equal(tuiDisplayStub.normalizeCalls, 0);
 
   options.isVisible = true;
+  options.isLightTheme = true;
   controller.normalize({});
   assert.equal(tuiDisplayStub.normalizeCalls, 1);
 });
@@ -126,6 +127,7 @@ test("hidden terminal skips scheduled TUI color scanning until it becomes visibl
   assert.equal(tuiDisplayStub.normalizeCalls, 0);
 
   options.isVisible = true;
+  options.isLightTheme = true;
   controller.schedule({});
   flushNextAnimationFrame();
   assert.equal(tuiDisplayStub.normalizeCalls, 1);
@@ -164,7 +166,7 @@ test("light theme plain shell erases dark blocks once an AI TUI signature is lat
   assert.equal(tuiDisplayStub.lastNormalizeOptions.isClaudeSession, false);
 });
 
-test("dark theme sessions keep normalization off for Claude and Pi", (t) => {
+test("dark theme without configured colors skips TUI color scanning for Claude and Pi", (t) => {
   tuiDisplayStub.resetNormalizeCalls();
   cliContextStub.setDetectedContexts({ pi: true });
   t.after(() => cliContextStub.setDetectedContexts());
@@ -173,6 +175,12 @@ test("dark theme sessions keep normalization off for Claude and Pi", (t) => {
   t.after(() => controller.dispose());
 
   controller.normalize({});
+  assert.equal(tuiDisplayStub.normalizeCalls, 0);
+
+  // 配置了自定义文本色时仍需进入归一化流程，但保持背景归一化关闭。
+  options.terminalTextColor = "#d0d0d0";
+  controller.normalize({});
+  assert.equal(tuiDisplayStub.normalizeCalls, 1);
   assert.equal(tuiDisplayStub.lastNormalizeOptions.shouldEraseDarkBlocks, false);
   assert.equal(tuiDisplayStub.lastNormalizeOptions.shouldNormalize, false);
 });

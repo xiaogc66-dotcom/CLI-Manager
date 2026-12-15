@@ -1,9 +1,9 @@
 use super::HOOK_COMMAND_MARKER;
 use super::{
-    create_live_dir_all, escape_posix_single_quoted, escape_powershell_single_quoted, home_dir,
-    hook_exe_for_dir, is_windows_native_exe_path, live_is_dir, missing_status,
-    normalize_selected_dir, path_to_string, read_text_if_exists, status_from_checks,
-    HookInstallStatus, ToolChecks, ToolHookSettingsStatus, KIMI_CONFIG_FILE_NAME,
+    create_live_dir_all, escape_posix_single_quoted, home_dir, hook_exe_for_dir,
+    is_windows_native_exe_path, live_is_dir, missing_status, normalize_selected_dir,
+    path_to_string, read_text_if_exists, status_from_checks, HookInstallStatus, ToolChecks,
+    ToolHookSettingsStatus, KIMI_CONFIG_FILE_NAME,
 };
 use cli_manager_hook_schema::kimi::{
     self, KimiHookModule, KimiPlanAction, ALL_MODULES as ALL_KIMI_HOOK_MODULES,
@@ -44,9 +44,8 @@ pub(super) fn build_kimi_commands(kimi_dir: &Path) -> Result<BTreeMap<String, St
 // 按 Windows 或 POSIX 引号规则构造含精确本地 owner 的 Kimi 命令。
 pub(super) fn build_kimi_command(executable: &str, event: &str) -> String {
     if is_windows_native_exe_path(executable) {
-        let executable = escape_powershell_single_quoted(executable);
         return format!(
-            "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '{executable}' {HOOK_COMMAND_MARKER} --source kimi --event {event} --owner {}\"",
+            "\"{executable}\" {HOOK_COMMAND_MARKER} --source kimi --event {event} --owner {}",
             kimi::LOCAL_OWNER
         );
     }

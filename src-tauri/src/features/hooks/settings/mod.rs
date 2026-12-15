@@ -1807,12 +1807,11 @@ fn write_json(path: &Path, settings: &Value) -> Result<(), String> {
     write_text(path, &format!("{content}\n"))
 }
 
-// 按可执行路径选择 PowerShell 或 POSIX 引号规则生成隐藏 Hook 命令。
+// 按可执行路径选择引号规则生成隐藏 Hook 命令；Windows 直接引号调用可执行文件，避免每个事件启动 PowerShell。
 fn build_command(exe: &str, source: &str, event: &str) -> String {
     if is_windows_native_exe_path(exe) {
-        let exe = escape_powershell_single_quoted(exe);
         return format!(
-            "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& '{exe}' {HOOK_COMMAND_MARKER} --source {source} --event {event}\""
+            "\"{exe}\" {HOOK_COMMAND_MARKER} --source {source} --event {event}"
         );
     }
 
@@ -1828,11 +1827,6 @@ fn is_windows_native_exe_path(exe: &str) -> bool {
         && bytes[1] == b':'
         && matches!(bytes[2], b'\\' | b'/'))
         || exe.starts_with(r"\\")
-}
-
-// 将单引号加倍以嵌入 PowerShell 单引号字符串。
-fn escape_powershell_single_quoted(value: &str) -> String {
-    value.replace('\'', "''")
 }
 
 // 将文本包装为 POSIX 单引号参数，并转义其中单引号。

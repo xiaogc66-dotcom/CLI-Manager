@@ -361,7 +361,7 @@ The taskbar sink is independent and consumes only its own master switch plus the
 ### 2. Signatures
 
 - Installed hook command: `<cli-manager-exe> __hook --source <claude|codex> --event <event>`.
-- Hook command quoting: Windows-native exe paths are wrapped by a PowerShell command with single-quote escaping; WSL/macOS/Linux exe paths are POSIX shell single-quoted (`'...'\''...'`). Keep the command shape `<exe> __hook --source <source> --event <event>`.
+- Hook command quoting: Windows-native exe paths are double-quoted directly (`"<exe>" __hook --source <source> --event <event>`) without a PowerShell wrapper, so each hook invocation spawns only the CLI-Manager helper; WSL/macOS/Linux exe paths are POSIX shell single-quoted (`'...'\''...'`). Keep the command shape `<exe> __hook --source <source> --event <event>`.
 - Bridge event name: `claude-hook-notification`.
 - Frontend subscribe command: `subagent_transcript_subscribe({ key, transcriptPath, parentTranscriptPath, cwd, sessionId, agentId, wslDistroName }) -> { path, initialContent, exists }`.
 - Codex rollout discovery command: `codex_subagent_transcript_discover({ parentSessionId, agentId, codexConfigDir, wslDistroName, parentTranscriptPath }) -> string | null`.

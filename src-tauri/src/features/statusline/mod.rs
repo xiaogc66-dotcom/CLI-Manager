@@ -9,6 +9,8 @@ use crate::app_paths;
 use crate::shell_resolver::{output_with_timeout, output_with_timeout_bounded, silent_command};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use std::cell::OnceCell;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -27,6 +29,9 @@ use windows_sys::Win32::{
 const SETTINGS_VERSION: u32 = 3;
 const STATUSLINE_DIR: &str = "statusline";
 const SETTINGS_FILE: &str = "settings.json";
+const GIT_CACHE_FILE: &str = "git-cache.json";
+const GIT_STATUS_CACHE_MAX_ENTRIES: usize = 16;
+const GIT_STATUS_CACHE_MAX_AGE_MS: i64 = 24 * 60 * 60 * 1000;
 const BUNDLED_POWERLINE_FONT_NAME: &str = "SymbolsNerdFontMono-Regular.ttf";
 const BUNDLED_POWERLINE_FONT: &[u8] =
     include_bytes!("../../../resources/fonts/SymbolsNerdFontMono-Regular.ttf");
@@ -675,14 +680,11 @@ fn backup_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-// 按平台 shell 规则转义程序路径并追加状态栏子命令。
+// 按平台 shell 规则转义程序路径并追加状态栏子命令；Windows 直接引号调用可执行文件，避免每次渲染启动 PowerShell。
 fn quote_command_path(path: &Path) -> String {
     let raw = path.to_string_lossy();
     if cfg!(target_os = "windows") {
-        format!(
-            "powershell -NoProfile -Command \"& '{}' __statusline\"",
-            raw.replace('\'', "''")
-        )
+        format!("\"{}\" __statusline", raw.replace('"', "\"\""))
     } else {
         format!("'{}' __statusline", raw.replace('\'', "'\\''"))
     }
@@ -826,30 +828,67 @@ fn git_repo(payload: &Value) -> Option<git2::Repository> {
     git2::Repository::discover(cwd).ok()
 }
 
-// 优先使用预览分支，否则读取仓库 HEAD 简称。
-fn git_branch(payload: &Value) -> Option<String> {
-    if let Some(branch) = string_at(payload, &["preview_git", "branch"]) {
-        return Some(branch);
-    }
-    let repo = git_repo(payload)?;
-    let branch = repo.head().ok()?.shorthand().map(str::to_string);
-    branch
+// 跨进程共享的 Git 状态计数缓存，避免多个会话/多次刷新重复扫描同一仓库工作区。
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GitStatusCacheEntry {
+    cached_at_ms: i64,
+    staged: usize,
+    unstaged: usize,
+    untracked: usize,
+    conflicts: usize,
 }
 
-// 使用预览计数或扫描 Git 状态，返回暂存、未暂存、未跟踪和冲突数。
-fn git_status_counts(payload: &Value) -> (usize, usize, usize, usize) {
-    if let Some(preview) = payload.get("preview_git") {
-        let count = |key: &str| preview.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
-        return (
-            count("staged"),
-            count("unstaged"),
-            count("untracked"),
-            count("conflicts"),
-        );
-    }
-    let Some(repo) = git_repo(payload) else {
-        return (0, 0, 0, 0);
+fn now_millis_since_epoch() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+fn git_cache_path() -> Option<PathBuf> {
+    settings_path()
+        .ok()
+        .map(|path| path.with_file_name(GIT_CACHE_FILE))
+}
+
+fn read_git_status_cache() -> HashMap<String, GitStatusCacheEntry> {
+    let Some(path) = git_cache_path() else {
+        return HashMap::new();
     };
+    let Ok(text) = fs::read_to_string(path) else {
+        return HashMap::new();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn write_git_status_cache(entries: &HashMap<String, GitStatusCacheEntry>) {
+    let Some(path) = git_cache_path() else {
+        return;
+    };
+    let Ok(bytes) = serde_json::to_vec(entries) else {
+        return;
+    };
+    let _ = atomic_write(&path, &bytes);
+}
+
+// 以仓库工作区路径作为缓存键；无 workdir 的裸仓库退回 git 目录。
+fn git_repo_cache_key(repo: &git2::Repository) -> Option<String> {
+    let root = repo.workdir().unwrap_or_else(|| repo.path());
+    let text = root.to_string_lossy();
+    let trimmed = text.trim_end_matches(&['\\', '/'][..]);
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(if cfg!(target_os = "windows") {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    })
+}
+
+// 扫描工作区统计暂存、未暂存、未跟踪和冲突数。
+fn git_status_counts_from_repo(repo: &git2::Repository) -> (usize, usize, usize, usize) {
     let Ok(statuses) = repo.statuses(None) else {
         return (0, 0, 0, 0);
     };
@@ -886,6 +925,104 @@ fn git_status_counts(payload: &Value) -> (usize, usize, usize, usize) {
     (staged, unstaged, untracked, conflicts)
 }
 
+// 单次渲染内只发现一次仓库、只扫描一次 Git 状态；多个组件共享结果。
+struct RenderGitCache {
+    ttl_seconds: u8,
+    repo: OnceCell<Option<git2::Repository>>,
+    counts: OnceCell<(usize, usize, usize, usize)>,
+}
+
+impl RenderGitCache {
+    fn new(ttl_seconds: u8) -> Self {
+        Self {
+            ttl_seconds,
+            repo: OnceCell::new(),
+            counts: OnceCell::new(),
+        }
+    }
+
+    fn repo(&self, payload: &Value) -> Option<&git2::Repository> {
+        self.repo.get_or_init(|| git_repo(payload)).as_ref()
+    }
+
+    // 使用预览计数或缓存/扫描结果；预览载荷不触达本机仓库。
+    fn counts(&self, payload: &Value) -> (usize, usize, usize, usize) {
+        if let Some(preview) = payload.get("preview_git") {
+            let count = |key: &str| preview.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
+            return (
+                count("staged"),
+                count("unstaged"),
+                count("untracked"),
+                count("conflicts"),
+            );
+        }
+        *self.counts.get_or_init(|| self.scan_counts(payload))
+    }
+
+    fn scan_counts(&self, payload: &Value) -> (usize, usize, usize, usize) {
+        let Some(repo) = self.repo(payload) else {
+            return (0, 0, 0, 0);
+        };
+        let cache_key = git_repo_cache_key(repo);
+        let ttl_ms = i64::from(self.ttl_seconds) * 1000;
+        let now_ms = now_millis_since_epoch();
+        let mut entries = if ttl_ms > 0 && cache_key.is_some() {
+            read_git_status_cache()
+        } else {
+            HashMap::new()
+        };
+        if let Some(key) = cache_key.as_deref() {
+            if ttl_ms > 0 {
+                if let Some(entry) = entries.get(key) {
+                    if (0..=ttl_ms).contains(&now_ms.saturating_sub(entry.cached_at_ms)) {
+                        return (entry.staged, entry.unstaged, entry.untracked, entry.conflicts);
+                    }
+                }
+            }
+        }
+        let counts = git_status_counts_from_repo(repo);
+        if let Some(key) = cache_key {
+            if ttl_ms > 0 {
+                entries.retain(|_, entry| {
+                    now_ms.saturating_sub(entry.cached_at_ms) <= GIT_STATUS_CACHE_MAX_AGE_MS
+                });
+                entries.insert(
+                    key,
+                    GitStatusCacheEntry {
+                        cached_at_ms: now_ms,
+                        staged: counts.0,
+                        unstaged: counts.1,
+                        untracked: counts.2,
+                        conflicts: counts.3,
+                    },
+                );
+                while entries.len() > GIT_STATUS_CACHE_MAX_ENTRIES {
+                    let Some(oldest_key) = entries
+                        .iter()
+                        .min_by_key(|(_, entry)| entry.cached_at_ms)
+                        .map(|(key, _)| key.clone())
+                    else {
+                        break;
+                    };
+                    entries.remove(&oldest_key);
+                }
+                write_git_status_cache(&entries);
+            }
+        }
+        counts
+    }
+}
+
+// 优先使用预览分支，否则读取仓库 HEAD 简称。
+fn git_branch(payload: &Value, git: &RenderGitCache) -> Option<String> {
+    if let Some(branch) = string_at(payload, &["preview_git", "branch"]) {
+        return Some(branch);
+    }
+    let repo = git.repo(payload)?;
+    let branch = repo.head().ok()?.shorthand().map(str::to_string);
+    branch
+}
+
 // 在载荷工作目录执行自定义 shell 命令，轮询退出并在超时后终止。
 fn run_custom_command(item: &WidgetItem, payload: &Value) -> Option<String> {
     let command = item.command_path.as_deref()?.trim();
@@ -917,11 +1054,16 @@ fn run_custom_command(item: &WidgetItem, payload: &Value) -> Option<String> {
 }
 
 // 按组件类型渲染原始值，隐藏项和普通空值不产生输出。
-fn render_widget_raw(item: &WidgetItem, payload: &Value) -> Option<String> {
+fn render_widget_raw(
+    item: &WidgetItem,
+    payload: &Value,
+    git: &RenderGitCache,
+) -> Option<String> {
     if item.hide.unwrap_or(false) {
         return None;
     }
-    let (staged, unstaged, untracked, conflicts) = git_status_counts(payload);
+    // 仅在使用到 Git 计数的组件上懒求值，并按单次渲染缓存复用。
+    let git_counts = || git.counts(payload);
     let input = current_usage(payload, "input_tokens");
     let output = current_usage(payload, "output_tokens");
     let cache_read = current_usage(payload, "cache_read_input_tokens");
@@ -1018,37 +1160,44 @@ fn render_widget_raw(item: &WidgetItem, payload: &Value) -> Option<String> {
                 String::new()
             }
         }
-        "git-branch" => git_branch(payload)
+        "git-branch" => git_branch(payload, git)
             .map(|branch| format!("⎇ {branch}"))
             .unwrap_or_default(),
-        "git-status" => format!("+{staged} *{unstaged} ?{untracked} !{conflicts}"),
-        "git-changes" => format!("{}", staged + unstaged + untracked),
-        "git-staged-files" => staged.to_string(),
-        "git-unstaged-files" => unstaged.to_string(),
-        "git-untracked-files" => untracked.to_string(),
-        "git-conflicts" => conflicts.to_string(),
+        "git-status" => {
+            let (staged, unstaged, untracked, conflicts) = git_counts();
+            format!("+{staged} *{unstaged} ?{untracked} !{conflicts}")
+        }
+        "git-changes" => {
+            let (staged, unstaged, untracked, _conflicts) = git_counts();
+            format!("{}", staged + unstaged + untracked)
+        }
+        "git-staged-files" => git_counts().0.to_string(),
+        "git-unstaged-files" => git_counts().1.to_string(),
+        "git-untracked-files" => git_counts().2.to_string(),
+        "git-conflicts" => git_counts().3.to_string(),
         "git-staged" => {
-            if staged > 0 {
+            if git_counts().0 > 0 {
                 "+".to_string()
             } else {
                 String::new()
             }
         }
         "git-unstaged" => {
-            if unstaged > 0 {
+            if git_counts().1 > 0 {
                 "*".to_string()
             } else {
                 String::new()
             }
         }
         "git-untracked" => {
-            if untracked > 0 {
+            if git_counts().2 > 0 {
                 "?".to_string()
             } else {
                 String::new()
             }
         }
         "git-clean-status" => {
+            let (staged, unstaged, untracked, conflicts) = git_counts();
             if staged + unstaged + untracked + conflicts == 0 {
                 "✓".to_string()
             } else {
@@ -1057,7 +1206,7 @@ fn render_widget_raw(item: &WidgetItem, payload: &Value) -> Option<String> {
         }
         "git-root-dir" => string_at(payload, &["preview_git", "root_dir"])
             .or_else(|| {
-                git_repo(payload).and_then(|repo| {
+                git.repo(payload).and_then(|repo| {
                     repo.workdir()
                         .and_then(Path::file_name)
                         .map(|name| name.to_string_lossy().to_string())
@@ -1066,7 +1215,7 @@ fn render_widget_raw(item: &WidgetItem, payload: &Value) -> Option<String> {
             .unwrap_or_default(),
         "git-sha" => string_at(payload, &["preview_git", "sha"])
             .or_else(|| {
-                git_repo(payload).and_then(|repo| {
+                git.repo(payload).and_then(|repo| {
                     repo.head()
                         .ok()?
                         .target()
@@ -1149,8 +1298,8 @@ fn render_widget_raw(item: &WidgetItem, payload: &Value) -> Option<String> {
 }
 
 // 渲染组件原始文本后应用组件 ANSI 样式。
-fn render_widget(item: &WidgetItem, payload: &Value) -> Option<String> {
-    render_widget_raw(item, payload).map(|value| apply_style(&value, item))
+fn render_widget(item: &WidgetItem, payload: &Value, git: &RenderGitCache) -> Option<String> {
+    render_widget_raw(item, payload, git).map(|value| apply_style(&value, item))
 }
 
 // 将命名色、ANSI256 或六位十六进制色转换为前景或背景代码。
@@ -1290,6 +1439,7 @@ fn render_internal(
     preview_language: Option<&str>,
 ) -> Result<String, String> {
     validate_settings(settings)?;
+    let git_cache = RenderGitCache::new(settings.git_cache_ttl_seconds);
     if settings.powerline.enabled {
         let mut rows: Vec<Vec<(&WidgetItem, String)>> = settings
             .lines
@@ -1301,7 +1451,7 @@ fn render_internal(
                         !matches!(item.widget_type.as_str(), "separator" | "flex-separator")
                     })
                     .filter_map(|item| {
-                        let mut value = render_widget_raw(item, payload)?;
+                        let mut value = render_widget_raw(item, payload, &git_cache)?;
                         if let Some(label) = preview_language
                             .and_then(|language| preview_label(&item.widget_type, language))
                         {
@@ -1409,7 +1559,7 @@ fn render_internal(
                 pending_separator = true;
                 continue;
             }
-            if let Some(value) = render_widget(item, payload) {
+            if let Some(value) = render_widget(item, payload, &git_cache) {
                 if pending_separator && !text.is_empty() {
                     text.push_str(settings.default_separator.as_deref().unwrap_or(" | "));
                 }
@@ -1837,6 +1987,24 @@ mod tests {
         };
         let payload = json!({"preview_git":{"branch":"master"}});
         assert_eq!(render(&settings, &payload).unwrap(), "⎇ master");
+    }
+    #[test]
+    // 验证预览计数不依赖本机仓库，且单次渲染缓存按预览字段返回。
+    fn preview_git_counts_do_not_require_repository() {
+        let cache = RenderGitCache::new(0);
+        let payload = json!({
+            "preview_git": {"staged": 2, "unstaged": 4, "untracked": 1, "conflicts": 3}
+        });
+        assert_eq!(cache.counts(&payload), (2, 4, 1, 3));
+    }
+    #[test]
+    // 验证受管状态栏命令直接调用可执行文件而非 PowerShell 包装。
+    fn managed_command_invokes_runtime_directly() {
+        let command =
+            quote_command_path(Path::new(r"D:\Program Files\CLI-Manager\cli-manager.exe"));
+        assert!(!command.contains("powershell"));
+        assert!(command.contains("cli-manager.exe"));
+        assert!(command.ends_with("__statusline"));
     }
     #[test]
     // 验证 ANSI256、TrueColor 及亮背景命名色转换。

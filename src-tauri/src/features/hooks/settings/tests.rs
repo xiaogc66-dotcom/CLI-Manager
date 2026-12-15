@@ -865,8 +865,8 @@ async fn install_claude_cleans_legacy_ps1_command() {
 }
 
 #[test]
-// 验证带空格的 Windows 路径构造预期 PowerShell 命令。
-fn build_command_wraps_windows_native_path_for_powershell() {
+// 验证带空格的 Windows 路径直接双引号调用可执行文件，不再经过 PowerShell。
+fn build_command_quotes_windows_native_path() {
     let command = build_command(
         r"D:\Program Files\CLI-Manager\cli-manager.exe",
         "codex",
@@ -875,13 +875,13 @@ fn build_command_wraps_windows_native_path_for_powershell() {
 
     assert_eq!(
         command,
-        r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "& 'D:\Program Files\CLI-Manager\cli-manager.exe' __hook --source codex --event SessionStart""#
+        r#""D:\Program Files\CLI-Manager\cli-manager.exe" __hook --source codex --event SessionStart"#
     );
 }
 
 #[test]
-// 验证 Windows 路径中的单引号在 PowerShell 命令中加倍。
-fn build_command_escapes_powershell_single_quote_in_windows_path() {
+// 验证 Windows 路径中的单引号在双引号内保持原样。
+fn build_command_keeps_windows_single_quote_path() {
     let command = build_command(
         r"D:\Program Files\CLI-Manager's\cli-manager.exe",
         "claude",
@@ -890,7 +890,7 @@ fn build_command_escapes_powershell_single_quote_in_windows_path() {
 
     assert_eq!(
         command,
-        r#"powershell -NoProfile -ExecutionPolicy Bypass -Command "& 'D:\Program Files\CLI-Manager''s\cli-manager.exe' __hook --source claude --event Stop""#
+        r#""D:\Program Files\CLI-Manager's\cli-manager.exe" __hook --source claude --event Stop"#
     );
 }
 

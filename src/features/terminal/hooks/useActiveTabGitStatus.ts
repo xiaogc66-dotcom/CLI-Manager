@@ -15,8 +15,9 @@ import { logWarn } from "../../../shared/platform/logger";
 import { resolveActiveTabGitScope } from "../api/terminalLiveStatus";
 
 const GIT_CACHE_MAX = 12;
-const NATIVE_POLL_MS = 5_000;
-const WSL_POLL_MS = 15_000;
+// 完整工作区 libgit2 status 扫描在大仓库上耗时可达秒级，轮询间隔与 Git 面板后台刷新保持一致。
+const NATIVE_POLL_MS = 15_000;
+const WSL_POLL_MS = 30_000;
 
 interface CachedGitStatus {
   branch: GitBranchStatus | null;

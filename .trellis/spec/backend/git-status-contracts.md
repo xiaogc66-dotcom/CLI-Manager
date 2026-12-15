@@ -606,7 +606,7 @@ await lease.release();
 
 ## 终端信息栏实时摘要（git_live_status）
 
-- `commands::git::summary::git_live_status({ projectPath, includeChanges })` 返回 `{ branch: GitBranchStatus, changes: GitStatusSummary | null }`，供终端信息栏按激活会话轮询；只读，不影响 Git 面板链路。
+- `commands::git::summary::git_live_status({ projectPath, includeChanges })` 返回 `{ branch: GitBranchStatus, changes: GitStatusSummary | null }`，供终端信息栏按激活会话轮询；只读，不影响 Git 面板链路。前端轮询间隔为本地仓库 15 秒、WSL 30 秒，与 Git 面板后台刷新（15 秒）同量级，避免每 5 秒对大型工作区做一次全量状态扫描。
 - 路径只做精确打开（`open_git_repo`，不使用 `Repository::discover`），仓库子目录或外层仓库不会被误归属；`includeChanges=false` 时不执行状态扫描并返回 `changes: null`。
 - 本地与 WSL `/mnt/<drive>` 路径复用 `effective_git_project_path` 回退 native libgit2：使用 `include_untracked + recurse_untracked_dirs`，跳过 `is_nested_repo_entry`，不计算行数统计。冲突条目只计入 `conflicts`（不再重复计入 staged/unstaged）；同一文件同时暂存与修改时 staged/unstaged 各加一，`changed` 按条目只计一次。
 - 其他 WSL 路径：分支仍由 libgit2 读取，计数改用 `run_wsl_git status --porcelain=v1 -z -unormal` 的纯函数计数（重命名/复制跳过旧路径记录）。WSL 计数不展开未跟踪目录（`dir/` 计 1），也不过滤嵌套仓库条目，与 native 结果存在已记录差异。

@@ -37,9 +37,13 @@ Claude invokes the runtime as:
 <cli-manager executable> __statusline
 ```
 
+On Windows the installed `statusLine.command` is the double-quoted executable path followed by `__statusline`; it must not be wrapped in a PowerShell invocation.
+
 ## 3. Contracts
 
 - `__statusline` must branch before Tauri/WebView initialization, consume one JSON payload from stdin, print rendered text to stdout, and exit.
+- A single render discovers the Git repository at most once and scans working-tree status at most once, lazily on the first widget that needs Git counts; `preview_git` payloads never touch an on-disk repository.
+- Cross-process Git status counts reuse `<home>/.cli-manager/statusline/git-cache.json` for `gitCacheTtlSeconds` (bounded entry count and age); cache read/write failures fall back to a live scan and must never fail rendering.
 - Built-in configuration lives at `<home>/.cli-manager/statusline/settings.json` and keeps ccstatusline v3 field names for import compatibility.
 - Preview and live execution must both call the same Rust `render` function.
 - Preview adds localized `name: value` labels through the shared render pipeline; live `__statusline` output uses Chinese short labels for data widgets. Git branch output uses `⎇ <branch>` without an additional text label.

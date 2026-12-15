@@ -335,6 +335,14 @@ export async function fetchDiscoveredModels(): Promise<string[]> {
     .filter((model) => model.length > 0);
 }
 
+// 今日统计用本地整天末尾作为 endAt，保证同一自然日内的聚合缓存键稳定命中。
+function localTodayBounds(now = new Date()): { startAt: number; endAt: number } {
+  return {
+    startAt: new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(),
+    endAt: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime(),
+  };
+}
+
 export async function fetchTodayProjectStats(
   projectKey: string,
   source?: HistorySource | null,
@@ -342,8 +350,7 @@ export async function fetchTodayProjectStats(
   projectPaths?: string[],
   boundAntigravityDistro?: string | null
 ): Promise<TodayProjectStats | null> {
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const { startAt, endAt } = localTodayBounds();
   const normalizedProjectPath = normalizeHistoryProjectPaths(projectPath ? [projectPath] : [])[0] ?? null;
   const normalizedProjectPaths = normalizeHistoryProjectPaths(projectPaths ?? []);
   const hasProjectPaths = normalizedProjectPaths.length > 0;
@@ -357,8 +364,8 @@ export async function fetchTodayProjectStats(
       projectPaths: hasProjectPaths ? normalizedProjectPaths : null,
       sourceInstanceId: null,
       rangeDays: null,
-      startAt: todayStart.getTime(),
-      endAt: Date.now(),
+      startAt,
+      endAt,
       force: false,
     });
     const stats = normalizeStats(raw);
@@ -404,8 +411,7 @@ export async function fetchRemoteTodayProjectStats(
   context: SshAgentHistoryContext,
 ): Promise<{ context: SshAgentHistoryContext; result: TodayProjectStats | null }> {
   const synced = await syncRemoteHistoryContext(context, { limit: 200 });
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
+  const { startAt, endAt } = localTodayBounds();
   const raw = await invoke<unknown>("history_get_stats", {
     source: synced.source,
     ...(await getHistoryPathArgs()),
@@ -414,8 +420,8 @@ export async function fetchRemoteTodayProjectStats(
     projectPaths: synced.projectPaths,
     sourceInstanceId: synced.sourceInstanceId,
     rangeDays: null,
-    startAt: todayStart.getTime(),
-    endAt: Date.now(),
+    startAt,
+    endAt,
     force: false,
   });
   const stats = normalizeStats(raw);

@@ -905,7 +905,11 @@ export function useTerminalInput({
       onImeProcessKey: forwarding.noteImeProcessKey,
       onCompositionStarted: forwarding.resetImeInputDedup,
       clearSuggestion: () => clearSuggestionRef.current(),
-      updateSuggestionPosition: () => updateSuggestionGhostPositionRef.current(),
+      // 无候选时跳过每帧位置同步，避免 onRender 逐帧读取 buffer / 触发状态更新。
+      updateSuggestionPosition: () => {
+        if (!suggestionRef.current && suggestionItemsRef.current.length === 0) return;
+        updateSuggestionGhostPositionRef.current();
+      },
       scheduleFit,
       onCompositionCommitted,
       resolveCompositionAnchor,
