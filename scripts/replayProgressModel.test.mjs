@@ -298,3 +298,18 @@ test("trusts normalized text parts while cleaning only old history and hook cont
   assert.equal(cleanUserPromptText(literal, true).text, literal);
   assert.equal(model.turns[0].messageIndex, 1);
 });
+
+test("replay response skips thinking-only and tool-call assistant rows", () => {
+  const history = historyDetail({
+    messages: [
+      { role: "user", content: "任务", timestamp: "2026-07-10T10:00:01.000Z" },
+      { role: "assistant", content: "思考内容", parts: [{ kind: "reasoning", content: "思考内容" }], timestamp: "2026-07-10T10:00:02.000Z" },
+      { role: "assistant", content: "{\"command\":\"ls\"}", parts: [{ kind: "tool_call", content: "{\"command\":\"ls\"}" }], timestamp: "2026-07-10T10:00:03.000Z" },
+      { role: "assistant", content: "最终回答", parts: [{ kind: "text", content: "最终回答" }], timestamp: "2026-07-10T10:00:04.000Z" },
+      { role: "assistant", content: "后续思考", parts: [{ kind: "reasoning", content: "后续思考" }], timestamp: "2026-07-10T10:00:05.000Z" },
+    ],
+  });
+  const model = buildReplayProgressModel([], history);
+  assert.equal(model.turns.length, 1);
+  assert.equal(model.turns[0].response, "最终回答");
+});

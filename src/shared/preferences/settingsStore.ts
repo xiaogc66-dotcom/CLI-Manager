@@ -152,6 +152,7 @@ export type ShortcutAction =
   | "prevTab"
   | "commandPalette"
   | "sessionHistory"
+  | "commandHistorySearch"
   | "copyAi"
   | "copyTerminalSelection"
   | "scrollToTop"
@@ -212,6 +213,7 @@ const SHORTCUT_ACTIONS: readonly ShortcutAction[] = [
   "prevTab",
   "commandPalette",
   "sessionHistory",
+  "commandHistorySearch",
   "copyAi",
   "copyTerminalSelection",
   "scrollToTop",
@@ -254,6 +256,10 @@ export type TerminalStatusBarItemKey =
   | "aiRunning"
   | "aiAttention"
   | "activeTabAi"
+  | "activeTabModel"
+  | "activeTabContext"
+  | "activeTabGitBranch"
+  | "activeTabGitChanges"
   | "cpu"
   | "memory"
   | "appMemory"
@@ -274,6 +280,10 @@ export const TERMINAL_STATUS_BAR_ITEM_KEYS: readonly TerminalStatusBarItemKey[] 
   "aiRunning",
   "aiAttention",
   "activeTabAi",
+  "activeTabModel",
+  "activeTabContext",
+  "activeTabGitBranch",
+  "activeTabGitChanges",
   "cpu",
   "memory",
   "appMemory",
@@ -313,6 +323,7 @@ export const DEFAULT_KEYBOARD_SHORTCUTS: KeyboardShortcutMap = {
   prevTab: "Alt+ArrowLeft",
   commandPalette: "Ctrl+P",
   sessionHistory: "Ctrl+K",
+  commandHistorySearch: "Ctrl+Shift+R",
   copyAi: "Alt+P",
   copyTerminalSelection: "Ctrl+Shift+C",
   scrollToTop: "Ctrl+Home",
@@ -642,6 +653,10 @@ const DEFAULTS: Settings = {
     aiRunning: false,
     aiAttention: false,
     activeTabAi: false,
+    activeTabModel: true,
+    activeTabContext: true,
+    activeTabGitBranch: true,
+    activeTabGitChanges: true,
     cpu: true,
     memory: true,
     appMemory: true,

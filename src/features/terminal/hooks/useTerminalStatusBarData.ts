@@ -64,7 +64,7 @@ function totalsFromSource(item: HistoryStatsSourceItem | undefined): StatusBarTo
 }
 
 /** 窗口最小化或隐藏到托盘时 WebView 进入 hidden，信息栏借此暂停所有轮询。 */
-function useDocumentVisible(): boolean {
+export function useDocumentVisible(): boolean {
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
   useEffect(() => {
     const update = () => setVisible(document.visibilityState !== "hidden");

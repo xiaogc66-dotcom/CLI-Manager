@@ -5,9 +5,20 @@ import { Portal } from "../../../shared/ui/Portal";
 import { FontSizeControl } from "../../../shared/ui/FontSizeControl";
 import { ArrowDown, Eye, EyeOff } from "../../../shared/ui/icons";
 import { TerminalMarkdownPreview } from "./TerminalMarkdownPreview";
+import { TerminalCommandSearchPanel } from "./TerminalCommandSearchPanel";
+import type { TranslationKey } from "../../../shared/i18n/index";
+import type { TerminalInputSuggestionSource } from "../../../shared/lib/terminalInputSuggestions";
 import {
   TERMINAL_FONT_SIZE_DEFAULT, TERMINAL_FONT_SIZE_MAX, TERMINAL_FONT_SIZE_MIN,
 } from "../../../shared/preferences/settingsStore";
+
+const SUGGESTION_SOURCE_LABEL_KEYS: Record<TerminalInputSuggestionSource, TranslationKey> = {
+  history: "terminal.suggestionList.source.history",
+  template: "terminal.suggestionList.source.template",
+  builtin: "terminal.suggestionList.source.builtin",
+  path: "terminal.suggestionList.source.path",
+  ai: "terminal.suggestionList.source.ai",
+};
 
 export function XTermView({
   wrapperRef,
@@ -48,6 +59,11 @@ export function XTermView({
   isActive,
   isVisible,
   suggestionGhost,
+  suggestionList,
+  acceptSuggestionAt,
+  commandSearchOpen,
+  closeCommandSearch,
+  handleCommandSearchInsert,
   searchForeground,
   effectiveFontFamily,
   menuState,
@@ -242,7 +258,7 @@ export function XTermView({
           />
         </div>
       </div>
-      {terminalInputSuggestionsEnabled && isActive && isVisible && !searchOpen && suggestionGhost && (
+      {terminalInputSuggestionsEnabled && isActive && isVisible && !searchOpen && !commandSearchOpen && suggestionGhost && (
         <div
           aria-hidden="true"
           className="terminal-input-suggestion-ghost"
@@ -259,6 +275,62 @@ export function XTermView({
         >
           {suggestionGhost.suffix}
         </div>
+      )}
+      {terminalInputSuggestionsEnabled && isActive && isVisible && !searchOpen && !commandSearchOpen
+        && suggestionList && suggestionList.items.length >= 2 && (
+        <div
+          className="terminal-input-suggestion-list"
+          role="listbox"
+          aria-label={t("terminal.suggestionList.aria")}
+          style={{
+            left: suggestionList.left,
+            top: suggestionList.top,
+            maxWidth: suggestionList.maxWidth,
+            "--menu-fg": searchForeground,
+            "--menu-bg": searchBackground,
+            fontFamily: effectiveFontFamily,
+          } as CSSProperties}
+          onMouseDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          {suggestionList.items.map((item, index) => (
+            <button
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={index === suggestionList.selectedIndex}
+              data-selected={index === suggestionList.selectedIndex ? "true" : "false"}
+              className="terminal-input-suggestion-item"
+              onClick={() => acceptSuggestionAt(index)}
+              title={item.description || item.command}
+            >
+              <span className="terminal-input-suggestion-command">{item.command}</span>
+              {item.description && (
+                <span className="terminal-input-suggestion-description">{item.description}</span>
+              )}
+              <span className="terminal-input-suggestion-source">
+                {t(SUGGESTION_SOURCE_LABEL_KEYS[item.source])}
+              </span>
+            </button>
+          ))}
+          <div className="terminal-input-suggestion-footer">{t("terminal.suggestionList.hint")}</div>
+        </div>
+      )}
+      {commandSearchOpen && (
+        <TerminalCommandSearchPanel
+          sessionId={sessionId}
+          onClose={closeCommandSearch}
+          onInsert={handleCommandSearchInsert}
+          style={{
+            "--menu-fg": searchForeground,
+            "--menu-bg": searchBackground,
+            backgroundColor: hexToRgba(searchBackground, 0.95, "rgba(0, 0, 0, 0.9)"),
+            borderColor: hexToRgba(searchForeground, 0.24, "rgba(255, 255, 255, 0.22)"),
+            color: searchForeground,
+          } as CSSProperties}
+        />
       )}
       {menuState && (
         <Portal>

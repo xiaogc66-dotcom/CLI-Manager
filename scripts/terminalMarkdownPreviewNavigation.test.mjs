@@ -430,7 +430,12 @@ function previewFixture(overrides = {}) {
     unwrapFencedMarkdown: value => value,
     fetchLatestProjectSessionDetail: (...args) => new Promise(resolve => requests.push({ args, resolve })),
     invoke: (command, args) => { closes.push({ command, args }); return Promise.resolve(); },
+    isAssistantAnswerMessage: message => message?.role?.toLowerCase() === "assistant"
+      && typeof message.content === "string" && message.content.trim().length > 0,
+    historyMessageTextContent: message => typeof message?.content === "string" ? message.content.trim() : "",
+    historyMessageReasoningContent: () => "",
     ArrowDown: "ArrowDown", ArrowDownToLine: "ArrowDownToLine", FileText: "FileText", RefreshCw: "RefreshCw", X: "X",
+    ReasoningBlock: "ReasoningBlock",
     SessionTranscriptContent: "Transcript", MarkdownPreviewAnswerSelect: "AnswerSelect", FontSizeControl: "FontSize",
     ...overrides.dependencies,
   });

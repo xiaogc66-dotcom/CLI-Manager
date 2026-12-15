@@ -22,6 +22,8 @@ export interface TerminalInputSuggestion {
   suffix: string;
   source: TerminalInputSuggestionSource;
   score: number;
+  /** 候选说明：内置命令描述或模板名称/描述，供候选列表展示。 */
+  description?: string;
 }
 
 export interface TerminalInputSuggestionContext {
@@ -113,6 +115,7 @@ interface Candidate {
   command: string;
   source: TerminalInputSuggestionSource;
   score: number;
+  description?: string;
 }
 
 const DEFAULT_LIMIT = 1;
@@ -294,6 +297,7 @@ function scoreTemplate(template: CommandTemplate, input: string, index: number):
     command,
     source: "template",
     score: 70 + scopeBoost - index * 0.1,
+    description: template.description?.trim() || template.name,
   };
 }
 
@@ -312,6 +316,7 @@ function scoreBuiltinCommand(item: BuiltinAiCommand, input: string, index: numbe
     command,
     source: "builtin",
     score: (isSlashCommand ? 68 : 76) + launchBoost + toolRootBoost + compactCommandBoost - index * 0.03,
+    description: item.description,
   };
 }
 

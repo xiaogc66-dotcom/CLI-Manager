@@ -17,6 +17,7 @@ import { parseProjectEnvVars } from "../../providers/api/providerSwitching";
 import { submitTerminalText } from "../../terminal/api/terminalTextSubmission";
 import { translateCurrent } from "../../../shared/i18n/index";
 import { resolveProjectPath } from "../../projects/api/groupPath";
+import { fuzzyMatch } from "../../../shared/lib/fuzzyMatch";
 
 export const useCommandPaletteStore = create<{
   isOpen: boolean;
@@ -41,15 +42,6 @@ interface PaletteItem {
 type PaletteRow =
   | { type: "header"; id: string; category: string }
   | { type: "item"; id: string; item: PaletteItem; itemIndex: number };
-
-function fuzzyMatch(text: string, queryLower: string): boolean {
-  const lower = text.toLowerCase();
-  let qi = 0;
-  for (let i = 0; i < lower.length && qi < queryLower.length; i++) {
-    if (lower[i] === queryLower[qi]) qi++;
-  }
-  return qi === queryLower.length;
-}
 
 const EMPTY_SESSIONS: TerminalSession[] = [];
 

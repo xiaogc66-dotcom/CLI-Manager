@@ -49,7 +49,7 @@ fn now() -> u64 {
         .as_millis() as u64
 }
 
-fn checked_path(path: &Path, base: &Path) -> Result<PathBuf, String> {
+pub(super) fn checked_path(path: &Path, base: &Path) -> Result<PathBuf, String> {
     let canonical = path.canonicalize().map_err(|_| "session_file_not_found")?;
     let current_base = base
         .canonicalize()
@@ -61,33 +61,33 @@ fn checked_path(path: &Path, base: &Path) -> Result<PathBuf, String> {
 }
 
 // Codex 精确文件名查找绕过目录缓存及其他日志正文，缺失或歧义仍返回不可读。
-fn locate(roots: &HistoryRoots, request: &TranscriptRequest) -> Result<(PathBuf, PathBuf), String> {
-    let root = history_source_base(&request.source, roots)?;
+pub(super) fn locate(
+    roots: &HistoryRoots,
+    source: &str,
+    cli_session_id: &str,
+) -> Result<(PathBuf, PathBuf), String> {
+    let root = history_source_base(source, roots)?;
     let base = root
         .canonicalize()
         .map_err(|_| "history_source_not_found")?;
-    let candidates: Vec<PathBuf> = if request.source == "codex" {
+    let candidates: Vec<PathBuf> = if source == "codex" {
         // Keep the original UNC root so WSL still resolves through guest find.
-        super::codex_lookup::rollout_candidates(&root, &request.cli_session_id)
+        super::codex_lookup::rollout_candidates(&root, cli_session_id)
     } else {
-        let filename = format!("{}.jsonl", request.cli_session_id);
+        let filename = format!("{cli_session_id}.jsonl");
         let matches = |file: &super::SessionFileRef| {
-            file.source == request.source
+            file.source == source
                 && file.path.file_name().and_then(|s| s.to_str()) == Some(filename.as_str())
         };
-        let mut files: Vec<_> = collect_session_files(Some(&request.source), roots)
+        let mut files: Vec<_> = collect_session_files(Some(source), roots)
             .into_iter()
             .filter(matches)
             .collect();
         if files.is_empty() {
-            files = super::discovery::collect_session_files_with_force(
-                Some(&request.source),
-                roots,
-                true,
-            )
-            .into_iter()
-            .filter(matches)
-            .collect();
+            files = super::discovery::collect_session_files_with_force(Some(source), roots, true)
+                .into_iter()
+                .filter(matches)
+                .collect();
         }
         files.into_iter().map(|file| file.path).collect()
     };
@@ -179,7 +179,7 @@ fn cached_entry(key: &str) -> Result<Option<Arc<Entry>>, String> {
     Ok(cached)
 }
 
-fn valid_wsl_distro(distro: Option<&str>) -> Result<Option<&str>, String> {
+pub(super) fn valid_wsl_distro(distro: Option<&str>) -> Result<Option<&str>, String> {
     let Some(raw) = distro else {
         return Ok(None);
     };
@@ -205,7 +205,7 @@ fn wsl_guest_home(distro: &str) -> Option<String> {
 }
 
 // 为 WSL 会话把 POSIX 配置根或默认 ~/.claude|~/.codex 解析为可访问的 WSL UNC 根路径。
-fn resolve_live_config_dir(
+pub(super) fn resolve_live_config_dir(
     configured: Option<String>,
     wsl_distro: Option<&str>,
     default_subdir: &str,
@@ -280,7 +280,7 @@ fn read(app: AppHandle, request: TranscriptRequest) -> Result<TranscriptPage, St
     let entry = if let Some(entry) = cached {
         entry
     } else {
-        let (path, base) = locate(&roots, &request)?;
+        let (path, base) = locate(&roots, &request.source, &request.cli_session_id)?;
         let entry = Arc::new(Entry {
             path,
             base,
@@ -401,7 +401,7 @@ mod tests {
         let moved = path.with_file_name(format!("rollout-moved-{}.jsonl", request.cli_session_id));
         std::fs::rename(&path, &moved).unwrap();
         assert_eq!(collect_session_files(Some("codex"), &roots)[0].path, path);
-        let (located, _) = locate(&roots, &request)
+        let (located, _) = locate(&roots, &request.source, &request.cli_session_id)
             .expect("stale inventory must not block the current exact rollout");
         assert_eq!(located, moved.canonicalize().unwrap());
         let mut reader = Reader::new(&request.cli_session_id, &request.cwd);
@@ -434,7 +434,7 @@ mod tests {
         assert!(cached_entry(&key).unwrap().is_none());
         assert!(!ENTRIES.get().unwrap().lock().unwrap().contains_key(&key));
         assert_eq!(
-            locate(&roots, &request).unwrap().0,
+            locate(&roots, &request.source, &request.cli_session_id).unwrap().0,
             moved.canonicalize().unwrap()
         );
     }
@@ -481,7 +481,7 @@ mod tests {
                     "content":[{"type":"output_text","text":"Must not leak"}]}}),
             ];
             std::fs::write(&path, rows.map(|row| format!("{row}\n")).concat()).unwrap();
-            let located = locate(&roots, &request).unwrap().0;
+            let located = locate(&roots, &request.source, &request.cli_session_id).unwrap().0;
             let mut reader = Reader::new(&request.cli_session_id, &request.cwd);
             reader.update(&located, None).unwrap();
             let page = reader.page(None, true, None);
@@ -501,7 +501,7 @@ mod tests {
             .by_source
             .contains_key(&cache_key));
         assert_eq!(
-            locate(&roots, &request).unwrap().0,
+            locate(&roots, &request.source, &request.cli_session_id).unwrap().0,
             path.canonicalize().unwrap()
         );
         assert!(!super::super::get_files_cache()
@@ -512,14 +512,14 @@ mod tests {
         let copy = path.with_file_name(format!("rollout-copy-{}.jsonl", request.cli_session_id));
         std::fs::copy(&path, &copy).unwrap();
         assert!(
-            locate(&roots, &request).is_err(),
+            locate(&roots, &request.source, &request.cli_session_id).is_err(),
             "duplicate exact IDs must not choose one file"
         );
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_file(&copy).unwrap();
         std::fs::write(path.with_file_name("rollout-neighbor.jsonl"), "neighbor").unwrap();
         assert!(
-            locate(&roots, &request).is_err(),
+            locate(&roots, &request.source, &request.cli_session_id).is_err(),
             "missing IDs must not borrow a neighbor"
         );
     }
@@ -575,11 +575,11 @@ mod tests {
         };
         let roots = history_roots(request.claude_config_dir.clone(), None, None);
         std::fs::write(root.join("project/neighbor.jsonl"), "neighbor").unwrap();
-        assert!(locate(&roots, &request).is_err());
+        assert!(locate(&roots, &request.source, &request.cli_session_id).is_err());
         let path = root.join("project").join(format!("{id}.jsonl"));
         std::fs::write(&path, "header").unwrap();
         assert_eq!(
-            locate(&roots, &request).unwrap().0,
+            locate(&roots, &request.source, &request.cli_session_id).unwrap().0,
             path.canonicalize().unwrap()
         );
         assert!(checked_path(&temp.path().join("outside.jsonl"), &root).is_err());
@@ -587,7 +587,7 @@ mod tests {
         std::fs::write(root.join("second").join(format!("{id}.jsonl")), "header").unwrap();
         super::super::discovery::collect_session_files_with_force(Some("claude"), &roots, true);
         assert!(
-            locate(&roots, &request).is_err(),
+            locate(&roots, &request.source, &request.cli_session_id).is_err(),
             "ambiguous identities must not choose a neighbor"
         );
     }

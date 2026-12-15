@@ -60,7 +60,9 @@ test("failed markdown preview loads are retryable and background terminal layout
 
 test("markdown preview can select every assistant response and unwrap source fences", () => {
   assert.match(previewSource, /function selectAssistantMarkdownMessages/);
-  assert.match(previewSource, /message\?\.role\.toLowerCase\(\) !== "assistant"/);
+  assert.match(previewSource, /isAssistantAnswerMessage\(message\)/);
+  assert.match(previewSource, /historyMessageTextContent\(message\)/);
+  assert.match(previewSource, /historyMessageReasoningContent\(message\)/);
   assert.match(markdownSource, /export function unwrapFencedMarkdown/);
   assert.match(previewSource, /import \{ unwrapFencedMarkdown \} from "\.\.\/\.\.\/\.\.\/shared\/lib\/markdownSource"/);
   assert.doesNotMatch(previewSource, /const MARKDOWN_SOURCE_FENCE/);

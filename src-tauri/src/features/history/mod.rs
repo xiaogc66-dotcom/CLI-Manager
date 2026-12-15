@@ -1,5 +1,6 @@
 mod diagnostics;
 mod live_transcript;
+mod live_status;
 mod live_transcript_projection;
 mod live_transcript_reader;
 #[tauri::command]
@@ -8,6 +9,12 @@ pub async fn history_read_live_transcript(
     request: live_transcript::TranscriptRequest,
 ) -> Result<live_transcript_reader::TranscriptPage, String> {
     live_transcript::history_read_live_transcript(app, request).await
+}
+#[tauri::command]
+pub async fn history_live_session_status(
+    request: live_status::LiveStatusRequest,
+) -> Result<live_status::LiveSessionStatus, String> {
+    live_status::history_live_session_status(request).await
 }
 use diagnostics::{
     log_history_detail_oom_diagnostic,

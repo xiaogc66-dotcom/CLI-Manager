@@ -34,7 +34,12 @@ import { useTerminalSearch } from "./useTerminalSearch";
 import { useTerminalContextMenu } from "./useTerminalContextMenu";
 import { useTerminalOsc } from "./useTerminalOsc";
 import { useTerminalDisplay } from "./useTerminalDisplay";
-import { useTerminalInput, type TerminalSuggestionGhostState } from "./useTerminalInput";
+import {
+  useTerminalInput,
+  type TerminalInputSelectionController,
+  type TerminalSuggestionGhostState,
+  type TerminalSuggestionListState,
+} from "./useTerminalInput";
 import { notifyDesktopOwnershipChange, registerDesktopViewport } from "../../../shared/lib/terminalSizeOwnership";
 import { resolveClaudeImeCompositionAnchor } from "../lib/terminalImeAnchor";
 import { shouldSwallowImeCompositionKeydown } from "../lib/terminalImeKeyGuard";
@@ -172,6 +177,11 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
   const [assetUrl, setAssetUrl] = useState<string | null>(null);
   const [visibilityRestorePending, setVisibilityRestorePending] = useState(false);
   const [suggestionGhost, setSuggestionGhost] = useState<TerminalSuggestionGhostState | null>(null);
+  const [suggestionList, setSuggestionList] = useState<TerminalSuggestionListState | null>(null);
+  const suggestionListRef = useRef<TerminalSuggestionListState | null>(null);
+  suggestionListRef.current = suggestionList;
+  const [commandSearchOpen, setCommandSearchOpen] = useState(false);
+  const inputSelectionRef = useRef<TerminalInputSelectionController | null>(null);
   const [isScrolledAwayFromBottom, setIsScrolledAwayFromBottom] = useState(false);
   const { fontSizeControlVisible, showFontSizeControl } = useFontSizeControlVisibility();
   const [linuxGraphicsConstrained, setLinuxGraphicsConstrained] = useState(false);
@@ -279,6 +289,9 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
     attachInputForwarding,
     clearSuggestion: clearSuggestionGhost,
     acceptSuggestion,
+    moveSuggestionSelection,
+    dismissSuggestionList,
+    acceptSuggestionAt,
     attachPasteAndDrop,
     pasteText,
     readClipboardPasteText,
@@ -296,14 +309,15 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
     canShowSuggestionAtCurrentInputEnd,
     getTerminalRenderedCellSize,
     setSuggestionGhost,
+    setSuggestionList,
     getOsPlatformForPathQuoting,
   });
 
   // Clear suggestions when search opens (must come after hook call to read searchOpen)
   useEffect(() => {
-    if (terminalInputSuggestionsEnabled && !searchOpen) return;
+    if (terminalInputSuggestionsEnabled && !searchOpen && !commandSearchOpen) return;
     clearSuggestionGhost();
-  }, [searchOpen, terminalInputSuggestionsEnabled]);
+  }, [searchOpen, commandSearchOpen, terminalInputSuggestionsEnabled]);
 
   useEffect(() => {
     clearSuggestionGhost();
@@ -1258,7 +1272,11 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
       markAttentionInputHandled,
       reportPtyWriteError,
     });
-    inputDisposables.push({ dispose: inputSelection.dispose });
+    inputSelectionRef.current = inputSelection;
+    inputDisposables.push({ dispose: () => {
+      if (inputSelectionRef.current === inputSelection) inputSelectionRef.current = null;
+      inputSelection.dispose();
+    } });
     if (contextMenuTarget && isOpenCodeTerminalContext(getSessionToolContext())) {
       inputDisposables.push({
         dispose: attachOpenCodeTuiClipboard({
@@ -1328,6 +1346,37 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
         e.preventDefault();
         inputSelection.selectCurrentInputText();
         return false;
+      }
+
+      if (
+        suggestionListRef.current
+        && e.type === "keydown"
+        && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey
+        && (e.key === "ArrowUp" || e.key === "ArrowDown")
+      ) {
+        e.preventDefault();
+        moveSuggestionSelection(e.key === "ArrowDown" ? 1 : -1);
+        return false;
+      }
+      if (
+        suggestionListRef.current
+        && e.type === "keydown"
+        && e.key === "Escape"
+        && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey
+      ) {
+        e.preventDefault();
+        dismissSuggestionList();
+        return false;
+      }
+
+      if (e.type === "keydown") {
+        const commandHistorySearch = useSettingsStore.getState().keyboardShortcuts.commandHistorySearch;
+        if (commandHistorySearch && eventToCombo(e) === commandHistorySearch) {
+          e.preventDefault();
+          clearSuggestionGhost();
+          setCommandSearchOpen(true);
+          return false;
+        }
       }
 
       if (
@@ -1846,6 +1895,15 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
   const terminalContainerStyle: CSSProperties | undefined = visibilityRestorePending || visibilityRestoreStarting
     ? { visibility: "hidden" }
     : undefined;
+  const closeCommandSearch = useCallback(() => {
+    setCommandSearchOpen(false);
+    window.requestAnimationFrame(() => terminalRef.current?.focus());
+  }, []);
+  const handleCommandSearchInsert = useCallback((command: string) => {
+    inputSelectionRef.current?.replaceCurrentInput(command, "command_search_insert");
+    setCommandSearchOpen(false);
+    window.requestAnimationFrame(() => terminalRef.current?.focus());
+  }, []);
 
   return {
     wrapperRef,
@@ -1886,6 +1944,11 @@ export function useXTermController({ sessionId, isActive = true, isVisible = tru
     isActive,
     isVisible,
     suggestionGhost,
+    suggestionList,
+    acceptSuggestionAt,
+    commandSearchOpen,
+    closeCommandSearch,
+    handleCommandSearchInsert,
     searchForeground,
     effectiveFontFamily,
     menuState,

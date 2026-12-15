@@ -51,6 +51,7 @@ import {
 } from "../api/replayStore";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { DiffModal } from "../../history/api/DiffModal";
+import { historyMessageTextContent } from "../../history/api/historyMessageContent";
 import { SessionTranscriptContent } from "../../history/api/SessionTranscriptContent";
 import { useTerminalPreviewTheme } from "../api/useTerminalPreviewTheme";
 import { EmptyHint, TERM_PANEL, panelColorTint } from "../../stats/api/termStatsUi";
@@ -460,7 +461,10 @@ function ConversationDetail({ turn }: { turn: ReplayProgressTurn }) {
   const { t } = useI18n();
   const { tone: previewCodeTheme } = useTerminalPreviewTheme();
   const [open, setOpen] = useState(false);
-  const finalResponse = turn.assistantMessages[turn.assistantMessages.length - 1]?.content ?? turn.response;
+  const answerAssistant = [...turn.assistantMessages]
+    .reverse()
+    .find((message) => historyMessageTextContent(message).length > 0) ?? null;
+  const finalResponse = answerAssistant ? historyMessageTextContent(answerAssistant) : turn.response;
 
   return (
     <div className="overflow-hidden rounded-xl" style={GROUP_STYLE}>

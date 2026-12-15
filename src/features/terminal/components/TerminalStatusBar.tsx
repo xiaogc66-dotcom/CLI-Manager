@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { useShallow } from "zustand/react/shallow";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { useI18n } from "../../../shared/i18n/index";
+import { useI18n, type TranslationKey } from "../../../shared/i18n/index";
 import { useSettingsStore, type TerminalStatusBarItemKey } from "../../../shared/preferences/settingsStore";
 import { formatCompactCount, formatCost } from "../../stats/api/termStatsUi";
 import { resolveAgentTerminalMetadata } from "../../agents/api/agentTerminal";
@@ -10,15 +9,29 @@ import { CliToolIcon } from "../../../shared/ui/CliToolIcon";
 import { Portal } from "../../../shared/ui/Portal";
 import { resolveCliToolIconKey, type CliToolIconKey } from "../../../shared/lib/cliTools";
 import { useProjectStore } from "../../projects/api/projectStore";
+import { useWorktreeStore } from "../../projects/api/worktreeStore";
+import type { GitPendingOperation, Project, TerminalSession } from "../../../shared/types/index";
 import { useTerminalStore } from "../state";
-import { useTerminalStatusBarData, type StatusBarTokenTotals } from "../hooks/useTerminalStatusBarData";
+import {
+  useDocumentVisible,
+  useTerminalStatusBarData,
+  type StatusBarTokenTotals,
+} from "../hooks/useTerminalStatusBarData";
+import { useActiveTabLiveStatus } from "../hooks/useActiveTabLiveStatus";
+import { useActiveTabGitStatus } from "../hooks/useActiveTabGitStatus";
 import { APP_MEMORY_OPTIMIZE_COOLDOWN_MS, type useAppMemory } from "../hooks/useAppMemory";
 import {
   TERMINAL_STATUS_BAR_ITEM_META,
   formatStatusBarBytes,
   formatStatusBarPercent,
   formatStatusBarRate,
+  resolveActiveTabStatusBarNeeds,
 } from "../api/terminalStatusBarItems";
+import {
+  formatGitBranchValue,
+  formatLiveModelLabel,
+  resolveActiveTabWorktree,
+} from "../api/terminalLiveStatus";
 
 const PLACEHOLDER = "—";
 const HIGH_USAGE_PERCENT = 85;
@@ -33,7 +46,16 @@ interface TerminalStatusBarProps {
   onActivateSession?: (sessionId: string) => void | Promise<void>;
   /** 终端主题推导的浮层配色（--menu-*），使悬浮卡与终端配色一致。 */
   menuStyle?: CSSProperties;
+  /** 当前激活面板对应的终端会话（子代理转录已解析到父会话）。 */
+  session?: TerminalSession | null;
 }
+
+const PENDING_OP_LABEL_KEYS: Record<GitPendingOperation, TranslationKey> = {
+  merge: "git.conflict.mergeInProgress",
+  rebase: "git.conflict.rebaseInProgress",
+  "cherry-pick": "git.conflict.cherryPickInProgress",
+  revert: "git.conflict.revertInProgress",
+};
 
 interface StatusBarDetailRow {
   label: string;
@@ -382,59 +404,89 @@ function useAppMemoryItemModel({ usage, optimizing, lastOptimization, optimize }
   };
 }
 
-// 当前终端的 AI 信息：CLI 工具、Hook 上报的推理强度、仍在运行的子代理数；非 AI 终端不显示。
-function useActiveTabAiSummary(enabled: boolean) {
+// 当前终端的 AI 信息：CLI 工具、转录或 Hook 上报的推理强度、仍在运行的子代理数；非 AI 终端不显示。
+function useActiveTabAiSummary(
+  session: TerminalSession | null,
+  project: Project | null,
+  liveEffort: string | null,
+  enabled: boolean,
+) {
   const { t } = useI18n();
-  const projects = useProjectStore((state) => state.projects);
-  const { activeSession, subagentCount } = useTerminalStore(
-    useShallow((state) => {
-      if (!enabled) return { activeSession: undefined, subagentCount: 0 };
-      const activeSession = state.sessions.find((session) => session.id === state.activeSessionId);
-      const subagentCount = activeSession
-        ? state.sessions.filter((session) => (
-          session.kind === "subagent-transcript"
-          && session.subagent?.parentSessionId === activeSession.id
-          && !state.subagentTranscripts[session.id]?.ended
-        )).length
-        : 0;
-      return { activeSession, subagentCount };
-    })
-  );
+  const subagentCount = useTerminalStore((state) => {
+    if (!enabled || !session) return 0;
+    return state.sessions.filter((item) => (
+      item.kind === "subagent-transcript"
+      && item.subagent?.parentSessionId === session.id
+      && !state.subagentTranscripts[item.id]?.ended
+    )).length;
+  });
 
   return useMemo(() => {
-    if (!enabled || !activeSession) return null;
-    const project = activeSession.projectId
-      ? projects.find((item) => item.id === activeSession.projectId)
-      : undefined;
-    const metadata = resolveAgentTerminalMetadata(activeSession, project);
+    if (!enabled || !session) return null;
+    const metadata = resolveAgentTerminalMetadata(session, project);
     if (!metadata.isAgentSession) return null;
     const toolName = metadata.cliTool ?? "AI";
     // 有品牌图标时图标已表达 CLI 工具，正文只保留推理强度与子代理数。
     const brandIcon = resolveCliToolIconKey(metadata.cliTool);
-    const effort = activeSession.cliReasoningEffort?.trim() || null;
+    const effort = liveEffort ?? session.cliReasoningEffort?.trim() ?? null;
     const details: string[] = [];
     if (effort) details.push(effort);
     if (subagentCount > 0) details.push(t("terminalStatusBar.tooltip.subagents", { count: subagentCount }));
     const text = brandIcon ? details.join(" · ") || toolName : [toolName, ...details].join(" · ");
     return { text, toolName, effort, subagentCount, brandIcon };
-  }, [activeSession, enabled, projects, subagentCount, t]);
+  }, [enabled, liveEffort, project, session, subagentCount, t]);
 }
 
-export function TerminalStatusBar({ onActivateSession, menuStyle }: TerminalStatusBarProps) {
+export function TerminalStatusBar({ onActivateSession, menuStyle, session = null }: TerminalStatusBarProps) {
   const enabled = useSettingsStore((state) => state.terminalStatusBarEnabled);
   if (!enabled) return null;
-  return <TerminalStatusBarContent onActivateSession={onActivateSession} menuStyle={menuStyle} />;
+  return <TerminalStatusBarContent onActivateSession={onActivateSession} menuStyle={menuStyle} session={session} />;
 }
 
-function TerminalStatusBarContent({ onActivateSession, menuStyle }: TerminalStatusBarProps) {
+function TerminalStatusBarContent({ onActivateSession, menuStyle, session = null }: TerminalStatusBarProps) {
   const { t } = useI18n();
   const order = useSettingsStore((state) => state.terminalStatusBarOrder);
   const visibility = useSettingsStore((state) => state.terminalStatusBarVisibility);
   const visibleKeys = useMemo(() => order.filter((key) => visibility[key]), [order, visibility]);
+  const needs = useMemo(() => resolveActiveTabStatusBarNeeds(visibleKeys), [visibleKeys]);
   const { snapshot, tokens, sessionCounts, appMemory } = useTerminalStatusBarData(visibleKeys);
-  const activeTabAi = useActiveTabAiSummary(visibleKeys.includes("activeTabAi"));
+  const documentVisible = useDocumentVisible();
+  const project = useProjectStore((state) => (
+    session?.projectId ? state.projects.find((item) => item.id === session.projectId) ?? null : null
+  ));
+  const worktrees = useWorktreeStore((state) => state.worktrees);
+  const worktree = useMemo(() => resolveActiveTabWorktree(session, worktrees), [session, worktrees]);
+  const refreshSeq = useTerminalStore((state) => (
+    documentVisible && (needs.model || needs.context || needs.ai) ? state.statsPanelRefreshSeq : 0
+  ));
+  const live = useActiveTabLiveStatus({
+    session,
+    project,
+    worktreePath: worktree?.path ?? null,
+    needsModel: needs.model,
+    needsContext: needs.context,
+    needsAi: needs.ai,
+    enabled: documentVisible && (needs.model || needs.context || needs.ai),
+    refreshSeq,
+  });
+  const git = useActiveTabGitStatus({
+    session,
+    project,
+    worktree,
+    needsBranch: needs.gitBranch,
+    needsChanges: needs.gitChanges,
+    enabled: documentVisible,
+  });
+  const activeTabAi = useActiveTabAiSummary(session, project, live.effort, needs.ai);
   const { hover, start, end, keep } = useStatusBarHover();
   const appMemoryModel = useAppMemoryItemModel(appMemory);
+
+  const liveWaitingHint = (): string | undefined => {
+    if (!live.applicable) return undefined;
+    if (!live.bound) return t("terminalStatusBar.live.waitingBinding");
+    if (!live.status?.available) return t("terminalStatusBar.live.waitingTranscript");
+    return undefined;
+  };
 
   const tokenRows = (totals: StatusBarTokenTotals | null | undefined): StatusBarDetailRow[] => (
     totals
@@ -510,6 +562,99 @@ function TerminalStatusBarContent({ onActivateSession, menuStyle }: TerminalStat
             ],
           }
           : null;
+      case "activeTabModel": {
+        if (!live.applicable) return null;
+        const model = live.status?.model?.trim() || null;
+        const toolName = resolveAgentTerminalMetadata(session, project).cliTool ?? "AI";
+        return {
+          brandIcon: live.brandIcon,
+          value: model ? formatLiveModelLabel(model) : PLACEHOLDER,
+          rows: [
+            { label: t("terminalStatusBar.detail.model"), value: model ?? PLACEHOLDER },
+            { label: t("terminalStatusBar.detail.effort"), value: live.effort ?? PLACEHOLDER },
+            { label: t("terminalStatusBar.detail.cli"), value: toolName },
+          ],
+          hint: liveWaitingHint(),
+        };
+      }
+      case "activeTabContext": {
+        if (!live.applicable) return null;
+        const { tokens: contextTokens, limit, percent, remaining } = live.context;
+        if (contextTokens === null) {
+          return { value: PLACEHOLDER, rows: [], hint: liveWaitingHint() };
+        }
+        const used = formatCompactCount(contextTokens);
+        if (limit === null || percent === null) {
+          return {
+            value: used,
+            rows: [
+              { label: t("terminalStatusBar.detail.contextUsed"), value: used },
+              { label: t("terminalStatusBar.detail.contextLimit"), value: PLACEHOLDER },
+            ],
+          };
+        }
+        const tone = usageTone(percent);
+        return {
+          value: formatStatusBarPercent(percent),
+          meter: percent,
+          tone,
+          rows: [
+            { label: t("terminalStatusBar.detail.contextUsed"), value: used },
+            { label: t("terminalStatusBar.detail.contextLimit"), value: formatCompactCount(limit) },
+            { label: t("terminalStatusBar.detail.remaining"), value: formatCompactCount(remaining ?? 0), tone },
+            { label: t("terminalStatusBar.detail.usage"), value: formatStatusBarPercent(percent), tone },
+          ],
+        };
+      }
+      case "activeTabGitBranch": {
+        if (!git.applicable) return null;
+        const branch = git.branch;
+        const value = formatGitBranchValue(branch, { detached: t("terminalStatusBar.git.detached") });
+        if (!branch || !value) {
+          return {
+            value: PLACEHOLDER,
+            hint: git.notRepository ? t("terminalStatusBar.git.notRepository") : undefined,
+          };
+        }
+        const pendingOp = branch.pendingOp;
+        const rows: StatusBarDetailRow[] = [
+          { label: t("terminalStatusBar.detail.upstream"), value: branch.upstream ?? PLACEHOLDER },
+          { label: t("terminalStatusBar.detail.ahead"), value: String(branch.ahead) },
+          { label: t("terminalStatusBar.detail.behind"), value: String(branch.behind) },
+        ];
+        if (pendingOp) {
+          rows.push({
+            label: t("terminalStatusBar.detail.pendingOperation"),
+            value: t(PENDING_OP_LABEL_KEYS[pendingOp]),
+            tone: "warn",
+          });
+        }
+        return { value, tone: pendingOp ? "warn" : "default", rows };
+      }
+      case "activeTabGitChanges": {
+        if (!git.applicable) return null;
+        const summary = git.changes;
+        if (!summary) {
+          return {
+            value: PLACEHOLDER,
+            hint: git.notRepository ? t("terminalStatusBar.git.notRepository") : undefined,
+          };
+        }
+        return {
+          value: String(summary.changed),
+          tone: summary.conflicts > 0 ? "danger" : "default",
+          rows: [
+            { label: t("terminalStatusBar.detail.staged"), value: String(summary.staged) },
+            { label: t("terminalStatusBar.detail.unstaged"), value: String(summary.unstaged) },
+            { label: t("terminalStatusBar.detail.untracked"), value: String(summary.untracked) },
+            {
+              label: t("terminalStatusBar.detail.conflicts"),
+              value: String(summary.conflicts),
+              tone: summary.conflicts > 0 ? "danger" : "default",
+            },
+          ],
+        };
+      }
       case "cpu": {
         const percent = snapshot?.cpu.usagePercent;
         const cores = snapshot?.cpu.logicalProcessorCount;

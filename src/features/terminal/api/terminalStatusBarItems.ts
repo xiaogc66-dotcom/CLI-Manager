@@ -7,9 +7,12 @@ import {
   BellRing,
   Bot,
   Brain,
+  BrainCircuit,
   Coins,
   Cpu,
+  FileDiff,
   Gauge,
+  GitBranch,
   HardDriveDownload,
   HardDriveUpload,
   Layers,
@@ -81,6 +84,34 @@ export const TERMINAL_STATUS_BAR_ITEM_META: Record<TerminalStatusBarItemKey, Ter
     descriptionKey: "terminalStatusBar.item.activeTabAi.description",
     sample: "claude · high",
   },
+  activeTabModel: {
+    icon: BrainCircuit,
+    group: "ai",
+    labelKey: "terminalStatusBar.item.activeTabModel",
+    descriptionKey: "terminalStatusBar.item.activeTabModel.description",
+    sample: "claude-opus-4-6",
+  },
+  activeTabContext: {
+    icon: Gauge,
+    group: "ai",
+    labelKey: "terminalStatusBar.item.activeTabContext",
+    descriptionKey: "terminalStatusBar.item.activeTabContext.description",
+    sample: "42%",
+  },
+  activeTabGitBranch: {
+    icon: GitBranch,
+    group: "ai",
+    labelKey: "terminalStatusBar.item.activeTabGitBranch",
+    descriptionKey: "terminalStatusBar.item.activeTabGitBranch.description",
+    sample: "main ↑2",
+  },
+  activeTabGitChanges: {
+    icon: FileDiff,
+    group: "ai",
+    labelKey: "terminalStatusBar.item.activeTabGitChanges",
+    descriptionKey: "terminalStatusBar.item.activeTabGitChanges.description",
+    sample: "3",
+  },
   cpu: {
     icon: Cpu,
     group: "system",
@@ -148,6 +179,28 @@ export const TERMINAL_STATUS_BAR_ITEM_META: Record<TerminalStatusBarItemKey, Ter
 
 const TOKEN_ITEM_KEYS: readonly TerminalStatusBarItemKey[] = ["todayTokens", "todayCost", "claudeTokens", "codexTokens"];
 const SESSION_COUNT_ITEM_KEYS: readonly TerminalStatusBarItemKey[] = ["aiRunning", "aiAttention"];
+
+export interface ActiveTabStatusBarNeeds {
+  ai: boolean;
+  model: boolean;
+  context: boolean;
+  gitBranch: boolean;
+  gitChanges: boolean;
+}
+
+/** 根据可见项推导当前会话相关数据源，未显示的数据源不轮询。 */
+export function resolveActiveTabStatusBarNeeds(
+  visibleKeys: readonly TerminalStatusBarItemKey[],
+): ActiveTabStatusBarNeeds {
+  const visible = new Set(visibleKeys);
+  return {
+    ai: visible.has("activeTabAi"),
+    model: visible.has("activeTabModel"),
+    context: visible.has("activeTabContext"),
+    gitBranch: visible.has("activeTabGitBranch"),
+    gitChanges: visible.has("activeTabGitChanges"),
+  };
+}
 
 /** 根据可见项推导需要启用的数据源，未显示的数据源不轮询。 */
 export function resolveTerminalStatusBarDataNeeds(visibleKeys: readonly TerminalStatusBarItemKey[]) {

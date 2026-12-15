@@ -55,9 +55,7 @@ export interface TreeActions {
 
 export const TreeContext = createContext<TreeActions | null>(null);
 
-export function worktreeListCollapseId(projectId: string): string {
-  return `project-worktrees:${projectId}`;
-}
+export { worktreeListCollapseId } from "../lib/sidebarTreeView";
 
 export function useTreeActions(): TreeActions {
   const ctx = useContext(TreeContext);

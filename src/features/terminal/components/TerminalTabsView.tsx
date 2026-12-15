@@ -524,7 +524,13 @@ export function TerminalTabsView({
           </TerminalWorkspaceFrame>
         </div>
       </div>
-      {!fullscreen && !historyActive && <TerminalStatusBar onActivateSession={onActivateSession} menuStyle={splitPickerMenuStyle} />}
+      {!fullscreen && !historyActive && (
+        <TerminalStatusBar
+          onActivateSession={onActivateSession}
+          menuStyle={splitPickerMenuStyle}
+          session={panelSession}
+        />
+      )}
     </div>
   );
 }

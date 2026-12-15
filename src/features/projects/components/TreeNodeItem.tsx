@@ -14,6 +14,7 @@ import { NodeAppearanceIcon } from "../api/NodeAppearanceIcon";
 import { NewGroupRow } from "./NewGroupRow";
 import { resolveNodeAppearance } from "../api/nodeAppearance";
 import { resolveCliToolIconKey } from "../../../shared/lib/cliTools";
+import { SidebarProjectTaskList, type SidebarTaskGroupItem } from "../../terminal/api/SidebarTaskList";
 
 // 右键只打开项目菜单，避免浏览器先把树节点焦点移走。
 export function preventSecondaryPointerFocus(event: ReactPointerEvent<HTMLElement>) {
@@ -95,6 +96,8 @@ interface TreeNodeItemProps {
   onFocusNode: (key: string) => void;
   forceExpanded?: boolean;
   sortableEnabled?: boolean;
+  /** 侧边栏标签栏模式下按项目分组的任务，渲染为项目节点的子行。 */
+  tasksByProject?: ReadonlyMap<string, readonly SidebarTaskGroupItem[]>;
 }
 
 function TreeNodeItemImpl({
@@ -106,6 +109,7 @@ function TreeNodeItemImpl({
   onFocusNode,
   forceExpanded = false,
   sortableEnabled = true,
+  tasksByProject,
 }: TreeNodeItemProps) {
   const { t } = useI18n();
   const actions = useTreeActions();
@@ -223,7 +227,8 @@ function TreeNodeItemImpl({
       ...(appearance.hasColor ? { "--node-accent": appearance.colorVar } : {}),
     } as CSSProperties;
     const projectWorktrees = node.worktrees ?? [];
-    const hasWorktrees = projectWorktrees.length > 0;
+    const projectTasks = tasksByProject?.get(p.id) ?? [];
+    const hasChildren = projectWorktrees.length > 0 || projectTasks.length > 0;
     const providerBadge = actions.providerBadges[p.id];
     const projectPinned = actions.isProjectPinned(p.id);
     const worktreeCollapseKey = worktreeListCollapseId(p.id);
@@ -239,7 +244,7 @@ function TreeNodeItemImpl({
           role="treeitem"
           data-tree-key={treeKey}
           aria-level={depth + 1}
-          aria-expanded={hasWorktrees ? worktreesOpen : undefined}
+          aria-expanded={hasChildren ? worktreesOpen : undefined}
           aria-selected={isSelected || isMultiSelected}
           tabIndex={focusedNodeKey === treeKey ? 0 : -1}
           onFocus={() => onFocusNode(treeKey)}
@@ -283,7 +288,7 @@ function TreeNodeItemImpl({
         role="treeitem"
         data-tree-key={treeKey}
         aria-level={depth + 1}
-        aria-expanded={hasWorktrees ? worktreesOpen : undefined}
+        aria-expanded={hasChildren ? worktreesOpen : undefined}
         aria-selected={isSelected || isMultiSelected}
         tabIndex={focusedNodeKey === treeKey ? 0 : -1}
         onPointerDownCapture={preventSecondaryPointerFocus}
@@ -313,7 +318,7 @@ function TreeNodeItemImpl({
           onContextMenu={(e) => actions.onContextMenuProject(e, p)}
           {...listeners}
         >
-          {hasWorktrees && (
+          {hasChildren && (
             <button
               type="button"
               className="ui-tree-chevron inline-flex items-center justify-center"
@@ -401,7 +406,7 @@ function TreeNodeItemImpl({
             </button>
           </span>
         </div>
-        {hasWorktrees && worktreesOpen && (
+        {hasChildren && worktreesOpen && (
           <div className={`ui-worktree-children ${compact ? "space-y-0.5" : "space-y-0.5"}`} role="group">
             {projectWorktrees.map((worktree) => (
               <TreeNodeItem
@@ -416,6 +421,16 @@ function TreeNodeItemImpl({
                 sortableEnabled={false}
               />
             ))}
+            {projectTasks.length > 0 && (
+              <SidebarProjectTaskList
+                project={p}
+                items={projectTasks}
+                depth={depth + 1}
+                compact={compact}
+                focusedNodeKey={focusedNodeKey}
+                onFocusNode={onFocusNode}
+              />
+            )}
           </div>
         )}
       </div>
@@ -554,6 +569,7 @@ function TreeNodeItemImpl({
                       onFocusNode={onFocusNode}
                       forceExpanded={forceExpanded}
                       sortableEnabled={sortableEnabled}
+                      tasksByProject={tasksByProject}
                     />
                   ))}
                 </div>

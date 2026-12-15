@@ -19,6 +19,7 @@ const SHORTCUT_LABELS: Record<ShortcutAction, TranslationKey> = {
   prevTab: "settings.shortcuts.action.prevTab",
   commandPalette: "settings.shortcuts.action.commandPalette",
   sessionHistory: "settings.shortcuts.action.sessionHistory",
+  commandHistorySearch: "settings.shortcuts.action.commandHistorySearch",
   copyAi: "settings.shortcuts.action.copyAi",
   copyTerminalSelection: "settings.shortcuts.action.copyTerminalSelection",
   scrollToTop: "terminal.scrollToTop",

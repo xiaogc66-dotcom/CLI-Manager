@@ -1,5 +1,4 @@
-import { useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { useShallow } from "zustand/shallow";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useTerminalStore } from "../state";
 import { useProjectStore } from "../../projects/api/projectStore";
 import { useSettingsStore } from "../../../shared/preferences/settingsStore";
@@ -7,170 +6,193 @@ import { useI18n } from "../../../shared/i18n/index";
 import { useAppPrompt } from "../../../shared/ui/useAppPrompt";
 import { VendorIcon, inferVendor } from "../../../shared/ui/VendorIcon";
 import { CliToolIcon } from "../../../shared/ui/CliToolIcon";
-import { resolveCliToolIconKey } from "../../../shared/lib/cliTools";
 import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger,
 } from "../../../shared/ui/context-menu";
-import { ChevronDown, ChevronRight, Folder, Terminal, X } from "../../../shared/ui/homeIcons";
-import type { Project } from "../../../shared/types/index";
+import { Terminal, X } from "../../../shared/ui/homeIcons";
+import type { Project, TerminalSession, TreeNode } from "../../../shared/types/index";
+import type { TerminalWorkspan } from "./terminalWorkspan";
 import { PULSING_TAB_STATES, TAB_NOTIFICATION_COLORS } from "./terminalTabVisuals";
 import { getWorkspanNotification, inferSessionCliToolIcon, inferSessionVendor } from "../lib/terminalTabsModel";
-import {
-  buildSidebarTaskGroups, type SidebarTaskGroupItem, type SidebarTaskProjectGroup,
-} from "../lib/sidebarTaskGroups";
+import { buildSidebarTaskGroups, type SidebarTaskGroupItem } from "../lib/sidebarTaskGroups";
 import { TERMINAL_TAB_CLOSE_REQUEST_EVENT, type TerminalTabCloseRequestDetail } from "./terminalCloseConfirm";
 
-export interface SidebarTaskListProps {
-  /** 点击任务时激活对应终端（与底部状态栏共用同一跳转入口）。 */
-  onActivateSession?: (sessionId: string) => void | Promise<void>;
+export type { SidebarTaskGroupItem } from "../lib/sidebarTaskGroups";
+
+export interface SidebarTasksData {
+  enabled: boolean;
+  byProject: ReadonlyMap<string, readonly SidebarTaskGroupItem[]>;
+  unbound: readonly SidebarTaskGroupItem[];
 }
 
-type SidebarTaskRow =
-  | { kind: "group"; key: string; name: string; depth: number }
-  | { kind: "project"; key: string; group: SidebarTaskProjectGroup; depth: number }
-  | { kind: "task"; key: string; item: SidebarTaskGroupItem; project: Project; depth: number };
-
-/** 把按项目树排序的项目分组展开成带分组层级标题的行序列。 */
-function buildTaskRows(groups: SidebarTaskProjectGroup[]): SidebarTaskRow[] {
-  const rows: SidebarTaskRow[] = [];
-  let previousPath: string[] = [];
-  for (const group of groups) {
-    const path = group.groupPath;
-    let common = 0;
-    while (common < previousPath.length && common < path.length && previousPath[common] === path[common].id) {
-      common += 1;
-    }
-    for (let index = common; index < path.length; index += 1) {
-      rows.push({
-        kind: "group",
-        key: `g:${path.slice(0, index + 1).map((entry) => entry.id).join("/")}`,
-        name: path[index].name,
-        depth: index,
-      });
-    }
-    rows.push({ kind: "project", key: `p:${group.project.id}`, group, depth: path.length });
-    for (const item of group.items) {
-      rows.push({ kind: "task", key: `t:${item.workspan.id}`, item, project: group.project, depth: path.length + 1 });
-    }
-    previousPath = path.map((entry) => entry.id);
-  }
-  return rows;
+export interface SidebarTaskActions {
+  activate: (sessionId: string) => void;
+  startRename: (item: SidebarTaskGroupItem) => void;
+  requestClose: (item: SidebarTaskGroupItem) => void;
 }
 
-function TaskProjectRow({ project, depth, count, label }: {
-  project?: Project;
-  depth: number;
-  count: number;
-  label?: string;
-}) {
-  const cliIcon = resolveCliToolIconKey(project?.cli_tool);
-  return (
-    <div className="ui-sidebar-task-project" style={{ paddingLeft: 8 + depth * 12 }}>
-      {cliIcon ? (
-        <CliToolIcon icon={cliIcon} size={13} className="shrink-0" />
-      ) : (
-        <Folder size={13} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
-      )}
-      <span className="min-w-0 flex-1 truncate">{label ?? project?.name}</span>
-      <span className="ui-sidebar-task-project-count">{count}</span>
-    </div>
-  );
+const EMPTY_WORKSPANS: TerminalWorkspan[] = [];
+const EMPTY_SESSIONS: TerminalSession[] = [];
+const EMPTY_PROJECTS: Project[] = [];
+const EMPTY_TREE: TreeNode[] = [];
+const EMPTY_TASKS: SidebarTasksData = {
+  enabled: false,
+  byProject: new Map(),
+  unbound: [],
+};
+
+/** 侧边栏标签栏模式下按项目分组任务；非该模式或不可激活时返回稳定空值，不订阅热状态。 */
+export function useSidebarTasks(canActivate: boolean): SidebarTasksData {
+  const { t } = useI18n();
+  const sidebarMode = useSettingsStore((state) => (
+    state.workspanEnabled
+    && state.workspaceLayout.workspanTabBarVisible
+    && state.workspaceLayout.workspanTabBarPosition === "sidebar"
+  ));
+  const active = sidebarMode && canActivate;
+  const workspans = useTerminalStore((state) => (active ? state.workspans : EMPTY_WORKSPANS));
+  const sessions = useTerminalStore((state) => (active ? state.sessions : EMPTY_SESSIONS));
+  const projects = useProjectStore((state) => (active ? state.projects : EMPTY_PROJECTS));
+  const tree = useProjectStore((state) => (active ? state.tree : EMPTY_TREE));
+  const groups = useMemo(() => {
+    if (!active) return null;
+    return buildSidebarTaskGroups({
+      workspans,
+      sessions,
+      projects,
+      tree,
+      workspanTitle: (workspan, singleSession, count) => (
+        workspan.customTitle ?? singleSession?.title ?? t("terminal.workspan.title", { count })
+      ),
+    });
+  }, [active, projects, sessions, t, tree, workspans]);
+  return useMemo(() => {
+    if (!groups) return EMPTY_TASKS;
+    const byProject = new Map<string, SidebarTaskGroupItem[]>();
+    for (const group of groups.groups) byProject.set(group.project.id, group.items);
+    return { enabled: true, byProject, unbound: groups.unbound };
+  }, [groups]);
 }
 
-export function SidebarTaskList(props: SidebarTaskListProps) {
-  const workspanEnabled = useSettingsStore((s) => s.workspanEnabled);
-  const { position, visible } = useSettingsStore(
-    useShallow((s) => ({
-      position: s.workspaceLayout.workspanTabBarPosition,
-      visible: s.workspaceLayout.workspanTabBarVisible,
-    }))
-  );
-  // 顶部/底部栏模式下不挂载内容组件，避免产生常驻的 sessions / tabNotifications 订阅。
-  if (!workspanEnabled || !visible || position !== "sidebar") return null;
-  return <SidebarTaskListContent {...props} />;
-}
-
-function SidebarTaskListContent({ onActivateSession }: SidebarTaskListProps) {
+/** 共享任务行操作与重命名弹窗宿主；actions 引用稳定，不随任务列表变化。 */
+export function useSidebarTaskController(
+  onActivateSession?: (sessionId: string) => void | Promise<void>,
+) {
   const { t } = useI18n();
   const { prompt, promptDialog } = useAppPrompt();
-  const [collapsed, setCollapsed] = useState(false);
-  const { workspans, sessions, activeSessionId, activeWorkspanId, tabNotifications } = useTerminalStore(
-    useShallow((s) => ({
-      workspans: s.workspans,
-      sessions: s.sessions,
-      activeSessionId: s.activeSessionId,
-      activeWorkspanId: s.activeWorkspanId,
-      tabNotifications: s.tabNotifications,
-    }))
+  const actions = useMemo<SidebarTaskActions>(() => ({
+    activate: (sessionId) => {
+      void onActivateSession?.(sessionId);
+    },
+    requestClose: (item) => {
+      const detail: TerminalTabCloseRequestDetail = { sessionIds: item.sessionIds };
+      window.dispatchEvent(new CustomEvent<TerminalTabCloseRequestDetail>(
+        TERMINAL_TAB_CLOSE_REQUEST_EVENT,
+        { detail },
+      ));
+    },
+    startRename: (item) => {
+      window.setTimeout(() => {
+        void prompt({
+          title: t("sidebar.tasks.renamePrompt"),
+          initialValue: item.workspan.customTitle ?? item.singleSession?.title ?? "",
+          placeholder: t("sidebar.tasks.renamePlaceholder"),
+          allowEmpty: !item.singleSession,
+        }).then((title) => {
+          if (title === null) return;
+          const store = useTerminalStore.getState();
+          if (item.singleSession) store.renameSession(item.singleSession.id, title);
+          else store.renameWorkspan(item.workspan.id, title);
+        });
+      }, 0);
+    },
+  }), [onActivateSession, prompt, t]);
+  return { actions, promptDialog };
+}
+
+const SidebarTaskActionsContext = createContext<SidebarTaskActions | null>(null);
+
+export function SidebarTaskActionsProvider({
+  actions,
+  children,
+}: {
+  actions: SidebarTaskActions;
+  children: ReactNode;
+}) {
+  return (
+    <SidebarTaskActionsContext.Provider value={actions}>
+      {children}
+    </SidebarTaskActionsContext.Provider>
   );
-  const { projects, tree } = useProjectStore(
-    useShallow((s) => ({ projects: s.projects, tree: s.tree }))
-  );
-  const renameSession = useTerminalStore((s) => s.renameSession);
-  const renameWorkspan = useTerminalStore((s) => s.renameWorkspan);
+}
 
-  const groups = useMemo(() => buildSidebarTaskGroups({
-    workspans,
-    sessions,
-    projects,
-    tree,
-    workspanTitle: (workspan, singleSession, count) => (
-      workspan.customTitle ?? singleSession?.title ?? t("terminal.workspan.title", { count })
-    ),
-  }), [projects, sessions, t, tree, workspans]);
-  const rows = useMemo(() => buildTaskRows(groups.groups), [groups.groups]);
-  const total = groups.groups.reduce((sum, group) => sum + group.items.length, 0) + groups.unbound.length;
+interface SidebarTaskRowProps {
+  item: SidebarTaskGroupItem;
+  project: Project | null;
+  depth: number;
+  compact: boolean;
+  treeKey?: string;
+  focused?: boolean;
+  onFocus?: (key: string) => void;
+}
 
-  if (total === 0) return null;
-
-  const requestClose = (item: SidebarTaskGroupItem) => {
-    window.dispatchEvent(new CustomEvent<TerminalTabCloseRequestDetail>(TERMINAL_TAB_CLOSE_REQUEST_EVENT, {
-      detail: { sessionIds: item.sessionIds },
-    }));
+// 任务行嵌入项目树时作为 treeitem；未绑定项目列表中降级为普通按钮行。
+function SidebarTaskRow({
+  item,
+  project,
+  depth,
+  compact,
+  treeKey,
+  focused = false,
+  onFocus,
+}: SidebarTaskRowProps) {
+  const { t } = useI18n();
+  const actions = useContext(SidebarTaskActionsContext);
+  const activeSessionId = useTerminalStore((state) => state.activeSessionId);
+  const activeWorkspanId = useTerminalStore((state) => state.activeWorkspanId);
+  const notification = useTerminalStore((state) => getWorkspanNotification(item.sessionIds, state.tabNotifications));
+  const isActive = item.workspan.id === activeWorkspanId
+    || (activeSessionId !== null && item.sessionIds.includes(activeSessionId));
+  const vendor = item.singleSession
+    ? inferVendor(project?.cli_tool) ?? inferSessionVendor(item.singleSession)
+    : null;
+  const cliToolIcon = item.singleSession
+    ? inferSessionCliToolIcon(item.singleSession, project ?? undefined)
+    : null;
+  const closeLabel = t("sidebar.tasks.close", { title: item.title });
+  const indentBase = compact ? 6 : 8;
+  const indentStep = compact ? 14 : 16;
+  const paddingLeft = indentBase + depth * indentStep;
+  const activate = () => {
+    if (treeKey) onFocus?.(treeKey);
+    actions?.activate(item.primarySessionId);
   };
 
-  const startRename = (item: SidebarTaskGroupItem) => {
-    window.setTimeout(() => {
-      void prompt({
-        title: t("sidebar.tasks.renamePrompt"),
-        initialValue: item.workspan.customTitle ?? item.singleSession?.title ?? "",
-        placeholder: t("sidebar.tasks.renamePlaceholder"),
-        allowEmpty: !item.singleSession,
-      }).then((title) => {
-        if (title === null) return;
-        if (item.singleSession) renameSession(item.singleSession.id, title);
-        else renameWorkspan(item.workspan.id, title);
-      });
-    }, 0);
-  };
-
-  const renderTask = (key: string, item: SidebarTaskGroupItem, project: Project | null, depth: number) => {
-    const isActive = item.workspan.id === activeWorkspanId
-      || (activeSessionId !== null && item.sessionIds.includes(activeSessionId));
-    const notification = getWorkspanNotification(item.sessionIds, tabNotifications);
-    const vendor = item.singleSession
-      ? inferVendor(project?.cli_tool) ?? inferSessionVendor(item.singleSession)
-      : null;
-    const cliToolIcon = item.singleSession
-      ? inferSessionCliToolIcon(item.singleSession, project ?? undefined)
-      : null;
-    const closeLabel = t("sidebar.tasks.close", { title: item.title });
-    return (
-      <ContextMenu key={key}>
-        <ContextMenuTrigger asChild>
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          role={treeKey ? "treeitem" : "button"}
+          data-tree-key={treeKey}
+          aria-level={treeKey ? depth + 1 : undefined}
+          aria-selected={treeKey ? isActive : undefined}
+          tabIndex={treeKey ? (focused ? 0 : -1) : 0}
+          onFocus={treeKey ? () => onFocus?.(treeKey) : undefined}
+          onClick={activate}
+          onKeyDown={treeKey ? undefined : (event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key !== "Enter" && event.key !== " ") return;
+            event.preventDefault();
+            activate();
+          }}
+          title={item.title}
+        >
           <div
-            className="ui-sidebar-task-row"
+            className={`ui-tree-node ui-tree-project ui-focus-ring flex items-center rounded-lg cursor-pointer group/item ${
+              compact ? "gap-1.5 py-1 text-[12px]" : "gap-2 py-1.5 text-[13px]"
+            }`}
             data-selected={isActive ? "true" : "false"}
-            style={{ paddingLeft: 8 + depth * 12 }}
-            role="button"
-            tabIndex={0}
-            title={item.title}
-            onClick={() => void onActivateSession?.(item.primarySessionId)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" && event.key !== " ") return;
-              event.preventDefault();
-              void onActivateSession?.(item.primarySessionId);
-            }}
+            style={{ paddingLeft, paddingRight: compact ? 8 : 10 }}
           >
             <span
               className="ui-tab-runtime-dot ui-sidebar-task-dot"
@@ -191,78 +213,93 @@ function SidebarTaskListContent({ onActivateSession }: SidebarTaskListProps) {
               <Terminal size={14} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
             )}
             <span className="ui-sidebar-task-title">{item.title}</span>
-            <button
-              type="button"
-              className="ui-sidebar-task-close ui-focus-ring"
-              onClick={(event: ReactMouseEvent) => {
-                event.stopPropagation();
-                requestClose(item);
-              }}
-              aria-label={closeLabel}
-              title={closeLabel}
+            <span
+              className="ui-tree-item-actions flex shrink-0 items-center gap-0.5"
+              onDoubleClick={(event) => event.stopPropagation()}
             >
-              <X size={12} strokeWidth={2} aria-hidden="true" />
-            </button>
+              <button
+                type="button"
+                className="icon-btn ui-sidebar-task-close"
+                aria-label={closeLabel}
+                title={closeLabel}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  actions?.requestClose(item);
+                }}
+              >
+                <X size={12} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </span>
           </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent className="w-44">
-          <ContextMenuItem onSelect={() => startRename(item)}>{t("sidebar.tasks.rename")}</ContextMenuItem>
-          <ContextMenuItem onSelect={() => requestClose(item)}>{t("sidebar.tasks.closeAction")}</ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    );
-  };
-
-  return (
-    <section className="ui-sidebar-tasks" aria-label={t("sidebar.tasks.title")}>
-      {promptDialog}
-      <button
-        type="button"
-        className="ui-sidebar-tasks-header ui-focus-ring"
-        onClick={() => setCollapsed((value) => !value)}
-        aria-expanded={!collapsed}
-        title={collapsed ? t("sidebar.tasks.expand") : t("sidebar.tasks.collapse")}
-      >
-        {collapsed
-          ? <ChevronRight size={12} strokeWidth={2} aria-hidden="true" />
-          : <ChevronDown size={12} strokeWidth={2} aria-hidden="true" />}
-        <span>{t("sidebar.tasks.title")}</span>
-        <span className="ui-sidebar-tasks-count">{total}</span>
-      </button>
-      {!collapsed && (
-        <div className="ui-sidebar-tasks-body" role="list">
-          {rows.map((row) => {
-            if (row.kind === "group") {
-              return (
-                <div
-                  key={row.key}
-                  className="ui-sidebar-task-group-label"
-                  style={{ paddingLeft: 8 + row.depth * 12 }}
-                >
-                  {row.name}
-                </div>
-              );
-            }
-            if (row.kind === "project") {
-              return (
-                <TaskProjectRow
-                  key={row.key}
-                  project={row.group.project}
-                  depth={row.depth}
-                  count={row.group.items.length}
-                />
-              );
-            }
-            return renderTask(row.key, row.item, row.project, row.depth);
-          })}
-          {groups.unbound.length > 0 && (
-            <>
-              <TaskProjectRow depth={0} count={groups.unbound.length} label={t("sidebar.tasks.unboundProject")} />
-              {groups.unbound.map((item) => renderTask(`u:${item.workspan.id}`, item, null, 1))}
-            </>
-          )}
         </div>
-      )}
-    </section>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-44">
+        <ContextMenuItem onSelect={() => actions?.startRename(item)}>{t("sidebar.tasks.rename")}</ContextMenuItem>
+        <ContextMenuItem onSelect={() => actions?.requestClose(item)}>{t("sidebar.tasks.closeAction")}</ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** 项目树内的任务子行列表：键与焦点路径使用 t:<workspanId>。 */
+export function SidebarProjectTaskList({
+  project,
+  items,
+  depth,
+  compact,
+  focusedNodeKey,
+  onFocusNode,
+}: {
+  project: Project;
+  items: readonly SidebarTaskGroupItem[];
+  depth: number;
+  compact: boolean;
+  focusedNodeKey: string | null;
+  onFocusNode: (key: string) => void;
+}) {
+  return (
+    <>
+      {items.map((item) => {
+        const treeKey = `t:${item.workspan.id}`;
+        return (
+          <SidebarTaskRow
+            key={item.workspan.id}
+            item={item}
+            project={project}
+            depth={depth}
+            compact={compact}
+            treeKey={treeKey}
+            focused={focusedNodeKey === treeKey}
+            onFocus={onFocusNode}
+          />
+        );
+      })}
+    </>
+  );
+}
+
+/** 没有归属项目的任务放在项目树底部，不重复生成项目层级。 */
+export function SidebarUnboundTaskList({
+  items,
+  compact,
+}: {
+  items: readonly SidebarTaskGroupItem[];
+  compact: boolean;
+}) {
+  const { t } = useI18n();
+  if (items.length === 0) return null;
+  return (
+    <div className="ui-sidebar-unbound-tasks" role="group" aria-label={t("sidebar.tasks.unboundProject")}>
+      <div className="ui-sidebar-task-group-label">{t("sidebar.tasks.unboundProject")}</div>
+      {items.map((item) => (
+        <SidebarTaskRow
+          key={item.workspan.id}
+          item={item}
+          project={null}
+          depth={0}
+          compact={compact}
+        />
+      ))}
+    </div>
   );
 }

@@ -46,12 +46,16 @@ import {
 } from "../../../shared/lib/historySort";
 import {
   effectiveHistoryMessageParts,
+  historyMessageNonReasoningContent,
+  historyMessageReasoningContent,
   isConversationVisibleMessage,
   isInjectedPromptContent,
+  isReasoningOnlyHistoryMessage,
   normalizeHistoryMessageRole,
 } from "../lib/historyConversation";
 import { CliToolIcon } from "../../../shared/ui/CliToolIcon";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { ReasoningBlock } from "../api/ReasoningBlock";
 import { SessionTranscriptContent } from "../api/SessionTranscriptContent";
 import { MetaEditor } from "./MetaEditor";
 import { formatTime, makeSessionLabel } from "../api/historyViewUtils";
@@ -323,10 +327,10 @@ function ConversationRowCard({
   );
 }
 
-function shouldCollapseMessage(message: HistoryMessage): boolean {
-  if (isInjectedPromptContent(message.content)) return true;
-  const lines = message.content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
-  return lines.length >= LONG_MESSAGE_LINE_THRESHOLD || message.content.length >= LONG_MESSAGE_CHAR_THRESHOLD;
+function shouldCollapseMessage(message: HistoryMessage, content = message.content): boolean {
+  if (isInjectedPromptContent(content)) return true;
+  const lines = content.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
+  return lines.length >= LONG_MESSAGE_LINE_THRESHOLD || content.length >= LONG_MESSAGE_CHAR_THRESHOLD;
 }
 
 function padTimePart(value: number): string {
@@ -389,22 +393,22 @@ function getCollapsedMessagePreview(content: string, fallback: string): string[]
 }
 
 function ConversationMessageContent({
-  message,
+  content,
   query,
   open,
   collapsible,
 }: {
-  message: HistoryMessage;
+  content: string;
   query: string;
   open: boolean;
   collapsible: boolean;
 }) {
   const { t } = useI18n();
   if (!collapsible || open) {
-    return <SessionTranscriptContent content={message.content} query={query} />;
+    return <SessionTranscriptContent content={content} query={query} />;
   }
 
-  const previewLines = getCollapsedMessagePreview(message.content, t("history.detail.noText"));
+  const previewLines = getCollapsedMessagePreview(content, t("history.detail.noText"));
 
   return (
     <div className="ui-history-message-collapse">
@@ -488,7 +492,15 @@ function HistoryMessageCard({
   const roleKind = normalizeHistoryMessageRole(message.role);
   const avatarUrl = roleKind === "user" ? userAvatarUrl : aiAvatarUrl;
   const forceOpen = isMatched || isFocused;
-  const collapsible = shouldCollapseMessage(message);
+  // 思考过程单独成行时默认折叠为一行标题；与正文同行的思考块折叠后仍保留正文。
+  const reasoningContent = historyMessageReasoningContent(message);
+  const reasoningOnly = isReasoningOnlyHistoryMessage(message);
+  const displayContent = reasoningOnly
+    ? ""
+    : reasoningContent
+      ? historyMessageNonReasoningContent(message)
+      : message.content;
+  const collapsible = !reasoningOnly && shouldCollapseMessage(message, displayContent);
   const messageMeta = formatMessageMeta(message);
   const [open, setOpen] = useState(forceOpen);
   const cardRef = useRef<HTMLDivElement | null>(null);
@@ -643,7 +655,12 @@ function HistoryMessageCard({
             </div>
           ) : (
             <>
-              <ConversationMessageContent message={message} query={query} open={open} collapsible={collapsible} />
+              {reasoningContent && (
+                <ReasoningBlock text={reasoningContent} forceOpen={forceOpen} query={query} />
+              )}
+              {!reasoningOnly && (
+                <ConversationMessageContent content={displayContent} query={query} open={open} collapsible={collapsible} />
+              )}
               {collapsible && (
                 <button
                   type="button"

@@ -285,6 +285,125 @@
   user-select: none;
 }
 
+.terminal-input-suggestion-list,
+.terminal-command-search {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--menu-fg, #d8dee9) 22%, transparent);
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--menu-bg, #0c0e10) 96%, transparent);
+  color: var(--menu-fg, #d8dee9);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.terminal-input-suggestion-list {
+  min-width: 240px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.terminal-input-suggestion-item,
+.terminal-command-search-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.terminal-input-suggestion-item[data-selected="true"],
+.terminal-command-search-item[data-selected="true"] {
+  background-color: color-mix(in srgb, var(--menu-fg, #d8dee9) 14%, transparent);
+}
+
+.terminal-input-suggestion-command,
+.terminal-command-search-item-command {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+
+.terminal-input-suggestion-description,
+.terminal-command-search-item-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.6;
+}
+
+.terminal-input-suggestion-source,
+.terminal-command-search-item-source {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--menu-fg, #d8dee9) 12%, transparent);
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.terminal-input-suggestion-footer,
+.terminal-command-search-footer {
+  padding: 3px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--menu-fg, #d8dee9) 14%, transparent);
+  font-size: 10px;
+  opacity: 0.55;
+  white-space: nowrap;
+}
+
+.terminal-command-search {
+  top: 12px;
+  left: 50%;
+  z-index: 21;
+  width: min(520px, calc(100% - 24px));
+  transform: translateX(-50%);
+}
+
+.terminal-command-search-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--menu-fg, #d8dee9) 14%, transparent);
+}
+
+.terminal-command-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.terminal-command-search-list {
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.terminal-command-search-empty {
+  padding: 14px 10px;
+  opacity: 0.65;
+  text-align: center;
+}
+
 /* 终端风格皮肤：作用于 Tab 右键菜单（含子菜单），配色跟随当前终端主题色 */
 .context-menu.terminal-skin {
   background-color: color-mix(in srgb, var(--menu-bg) 92%, transparent);

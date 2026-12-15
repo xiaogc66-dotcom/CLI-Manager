@@ -1,5 +1,10 @@
 import type { HistoryMessage, HistorySessionDetail } from "../../../shared/types/index";
 import { parseDiffBlocksFromMessages, type ParsedDiffBlock } from "../api/diffParser";
+import {
+  historyMessageNonReasoningContent,
+  historyMessageTextContent,
+  isReasoningOnlyHistoryMessage,
+} from "../lib/historyConversation";
 import type { TranslationKey } from "../../../shared/i18n/index";
 
 export type SessionEventKind = "user" | "assistant" | "tool" | "file" | "test" | "error" | "context" | "subtask";
@@ -95,21 +100,26 @@ function countPatchLines(patch: string): { additions: number; deletions: number 
 }
 
 function buildMessageEvents(session: HistorySessionDetail, t: Translate): SessionEvent[] {
-  return session.messages.map((message, index) => {
+  return session.messages.flatMap((message, index) => {
+    // 思考过程单独成行时不作为助手回复事件进入过程/时间线，避免拉长对话过程。
+    if (isReasoningOnlyHistoryMessage(message)) return [];
+    const content = message.parts?.length
+      ? historyMessageTextContent(message) || historyMessageNonReasoningContent(message)
+      : message.content;
     const input = message.input_tokens ?? 0;
     const output = message.output_tokens ?? 0;
-    return {
+    return [{
       id: `message-${index}`,
-      kind: inferMessageKind(message),
+      kind: inferMessageKind({ ...message, content }),
       title: messageTitle(message.role, index, t),
-      detail: compactText(message.content) || t("history.detail.noText"),
+      detail: compactText(content) || t("history.detail.noText"),
       messageIndex: index,
       timestamp: message.timestamp ?? null,
-      toolName: inferToolName(message.content),
+      toolName: inferToolName(content),
       inputTokens: input,
       outputTokens: output,
       totalTokens: input + output + (message.cache_read_tokens ?? 0) + (message.cache_creation_tokens ?? 0),
-    } satisfies SessionEvent;
+    } satisfies SessionEvent];
   });
 }
 

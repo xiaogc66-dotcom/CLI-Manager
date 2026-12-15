@@ -18,7 +18,6 @@ import { toast } from "sonner";
 import { logError } from "../../../shared/platform/logger";
 import { SidebarHeader } from "./SidebarHeader";
 import { ProjectTree } from "./ProjectTree";
-import { SidebarTaskList } from "../../terminal/api/SidebarTaskList";
 import { BatchShellDialog } from "./BatchShellDialog";
 import { GroupEditDialog } from "./GroupEditDialog";
 import { NodeAppearancePanel } from "./NodeAppearancePanel";
@@ -201,9 +200,6 @@ export function SidebarView({
         ) : (
           <TreeContext.Provider value={treeActions}>
             <div className="ui-autohide-scroll ui-sidebar-combined-list h-full min-h-0 overflow-y-auto overflow-x-hidden">
-              {!compactMode && !sidebarCollapsed && onActivateSession && (
-                <SidebarTaskList onActivateSession={onActivateSession} />
-              )}
               <ProjectTree
                 tree={displayedTree}
                 initialLoading={initialLoading}
@@ -228,6 +224,7 @@ export function SidebarView({
                 onExpandSidebar={expandSidebar}
                 projectFilter={projectFilter}
                 onClearProjectFilter={() => setProjectFilter("all")}
+                onActivateSession={onActivateSession}
               />
             </div>
           </TreeContext.Provider>

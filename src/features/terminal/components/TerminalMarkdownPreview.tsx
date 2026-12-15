@@ -23,6 +23,12 @@ import { useWorktreeStore } from "../../projects/api/worktreeStore";
 import { ArrowDown, ArrowDownToLine } from "lucide-react";
 import { FileText, RefreshCw, X } from "../../../shared/ui/icons";
 import { SessionTranscriptContent } from "../../history/api/SessionTranscriptContent";
+import { ReasoningBlock } from "../../history/api/ReasoningBlock";
+import {
+  historyMessageReasoningContent,
+  historyMessageTextContent,
+  isAssistantAnswerMessage,
+} from "../../history/api/historyMessageContent";
 import { FontSizeControl, useFontSizeControlVisibility } from "../../../shared/ui/FontSizeControl";
 import { MarkdownPreviewAnswerSelect, type MarkdownPreviewMessage } from "./MarkdownPreviewAnswerSelect";
 import { resolveStarredMessageIndexes } from "../lib/markdownPreviewStars";
@@ -76,11 +82,14 @@ function selectAssistantMarkdownMessages(detail: HistorySessionDetail): Markdown
   const messages: MarkdownPreviewMessage[] = [];
   for (let messageIndex = 0; messageIndex < detail.messages.length; messageIndex += 1) {
     const message: HistoryMessage | undefined = detail.messages[messageIndex];
-    if (message?.role.toLowerCase() !== "assistant" || message.content.trim().length === 0) continue;
+    if (!message || !isAssistantAnswerMessage(message)) continue;
+    const content = historyMessageTextContent(message);
+    if (!content) continue;
     messages.push({
       messageIndex,
       order: messages.length + 1,
-      content: message.content,
+      content,
+      reasoning: historyMessageReasoningContent(message) || null,
       timestamp: message.timestamp ?? null,
     });
   }
@@ -435,6 +444,14 @@ export function TerminalMarkdownPreview({ sessionId, open, isVisible, onClose }:
             </div>
           ) : content ? (
             <div ref={previewScroll.contentRef}>
+              {selectedMessage?.reasoning && (
+                <ReasoningBlock
+                  key={`reasoning:${selectedMessage.messageIndex}`}
+                  text={selectedMessage.reasoning}
+                  variant="terminal"
+                  terminalCodeTheme={terminalCodeTheme}
+                />
+              )}
               <SessionTranscriptContent
                 content={content}
                 variant="terminal"

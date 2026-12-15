@@ -360,7 +360,7 @@ pub(super) fn scan_antigravity_jsonl_session(
     (summary, stats, output_messages)
 }
 
-fn extract_antigravity_step_usage(value: &Value) -> UsageTokenScan {
+pub(super) fn extract_antigravity_step_usage(value: &Value) -> UsageTokenScan {
     let Some(map) = value.as_object() else {
         return UsageTokenScan::default();
     };

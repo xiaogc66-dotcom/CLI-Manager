@@ -448,6 +448,22 @@ pub(super) fn exact_ref(root: &Path, file: &Path) -> Option<(SessionFileRef, Opt
     ))
 }
 
+// 实时绑定定位：仅接受 CLI 根与规范化小写 UUID，路径必须落在根内且无链接逃逸。
+pub(super) fn live_transcript_path(root: &Path, id: &str) -> Option<PathBuf> {
+    let uuid = Uuid::parse_str(id).ok()?;
+    if uuid.is_nil()
+        || !is_cli_root(root)
+        || uuid.hyphenated().to_string() != id.to_ascii_lowercase()
+    {
+        return None;
+    }
+    let file = root
+        .join("brain")
+        .join(id.to_ascii_lowercase())
+        .join(".system_generated/logs/transcript.jsonl");
+    exact_ref(root, &file).map(|(file_ref, _)| file_ref.path)
+}
+
 pub(super) fn bound_summary(
     root: &Path,
     id: &str,

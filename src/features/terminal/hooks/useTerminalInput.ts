@@ -86,6 +86,11 @@ import { findProjectByPath, isSameProjectFileLocation, projectWithWorktreePath }
 const SUGGESTION_CONTEXT_CACHE_TTL_MS = 2_000;
 const SUGGESTION_LOCAL_DEBOUNCE_MS = 80;
 const SUGGESTION_AI_DEBOUNCE_MS = 400;
+const SUGGESTION_LIST_LIMIT = 8;
+const SUGGESTION_LIST_ROW_HEIGHT_PX = 26;
+const SUGGESTION_LIST_FOOTER_HEIGHT_PX = 24;
+const SUGGESTION_LIST_MIN_WIDTH_PX = 220;
+const SUGGESTION_LIST_MAX_WIDTH_PX = 460;
 
 const remoteAttachmentErrorDescription = (error: unknown) => {
   const code = String(error);
@@ -138,6 +143,16 @@ export interface TerminalSuggestionGhostState {
   maxWidth: number;
 }
 
+export interface TerminalSuggestionListState {
+  items: TerminalInputSuggestion[];
+  selectedIndex: number;
+  left: number;
+  top: number;
+  placement: "below" | "above";
+  maxWidth: number;
+  cellHeight: number;
+}
+
 interface TerminalCellSize {
   width: number;
   height: number;
@@ -153,6 +168,7 @@ interface UseTerminalInputOptions {
   canShowSuggestionAtCurrentInputEnd: (terminal: Terminal, input: string) => boolean;
   getTerminalRenderedCellSize: (terminal: Terminal, container: HTMLElement, fallbackFontSize: number) => TerminalCellSize;
   setSuggestionGhost: Dispatch<SetStateAction<TerminalSuggestionGhostState | null>>;
+  setSuggestionList: Dispatch<SetStateAction<TerminalSuggestionListState | null>>;
   getOsPlatformForPathQuoting: () => Promise<Parameters<typeof normalizeShellForKnownOs>[1]>;
 }
 
@@ -205,6 +221,7 @@ export interface TerminalInputSelectionController {
   collapseKeyboardInputSelection: (direction: -1 | 1) => boolean;
   removeSelectedInputText: () => boolean;
   consumeSelectedInputForReplacement: (data: string) => string | null;
+  replaceCurrentInput: (nextInput: string, stage: string) => void;
 }
 
 export interface UseTerminalInputResult {
@@ -219,6 +236,9 @@ export interface UseTerminalInputResult {
   scheduleSuggestionRefresh: () => void;
   updateSuggestionGhostPosition: () => void;
   acceptSuggestion: (visibleSuffix?: string) => boolean;
+  moveSuggestionSelection: (delta: number) => boolean;
+  dismissSuggestionList: () => void;
+  acceptSuggestionAt: (index: number) => boolean;
   onCommandSubmitted: (command: string) => void;
   attachPasteAndDrop: (terminal: Terminal) => () => void;
   pasteText: (terminal: Terminal, text: string) => void;
@@ -240,6 +260,7 @@ export function useTerminalInput({
   canShowSuggestionAtCurrentInputEnd,
   getTerminalRenderedCellSize,
   setSuggestionGhost,
+  setSuggestionList,
   getOsPlatformForPathQuoting,
 }: UseTerminalInputOptions): UseTerminalInputResult {
   const inputBufferRef = useRef("");
@@ -247,6 +268,8 @@ export function useTerminalInput({
   // Input owns this ref. Display reads it only to suppress fit during composition.
   const isComposingRef = useRef(false);
   const suggestionRef = useRef<TerminalInputSuggestion | null>(null);
+  const suggestionItemsRef = useRef<TerminalInputSuggestion[]>([]);
+  const selectedSuggestionIndexRef = useRef(0);
   const suggestionRequestIdRef = useRef(0);
   const suggestionRefreshTimerIdRef = useRef<number | null>(null);
   const aiSuggestionTimerIdRef = useRef<number | null>(null);
@@ -264,6 +287,9 @@ export function useTerminalInput({
   const scheduleSuggestionRefreshRef = useRef<() => void>(() => {});
   const updateSuggestionGhostPositionRef = useRef<() => void>(() => {});
   const acceptSuggestionRef = useRef<(visibleSuffix?: string) => boolean>(() => false);
+  const moveSuggestionSelectionRef = useRef<(delta: number) => boolean>(() => false);
+  const dismissSuggestionListRef = useRef<() => void>(() => {});
+  const acceptSuggestionAtRef = useRef<(index: number) => boolean>(() => false);
   const getInput = () => inputBufferRef.current;
 
   const resetSuggestionState = () => {
@@ -276,6 +302,8 @@ export function useTerminalInput({
       window.clearTimeout(aiSuggestionTimerIdRef.current);
     }
     suggestionRef.current = null;
+    suggestionItemsRef.current = [];
+    selectedSuggestionIndexRef.current = 0;
     suggestionRequestIdRef.current = 0;
     suggestionRefreshTimerIdRef.current = null;
     aiSuggestionTimerIdRef.current = null;
@@ -288,6 +316,7 @@ export function useTerminalInput({
     lastSubmittedCommandRef.current = null;
     suggestionContextCacheRef.current = null;
     setSuggestionGhost(null);
+    setSuggestionList(null);
     return generation;
   };
 
@@ -306,6 +335,10 @@ export function useTerminalInput({
           sessionId,
           event: "command_started",
           origin: "input",
+        });
+        const projectId = useTerminalStore.getState().sessions.find((item) => item.id === sessionId)?.projectId ?? null;
+        void useCommandHistoryStore.getState().addCommand(projectId, command.trim()).catch((err) => {
+          logError("Failed to record command history", { sessionId, err });
         });
       }
       inputBufferRef.current = "";
@@ -768,6 +801,7 @@ export function useTerminalInput({
       collapseKeyboardInputSelection,
       removeSelectedInputText,
       consumeSelectedInputForReplacement,
+      replaceCurrentInput: (nextInput, stage) => rewriteCurrentInput(nextInput, stage),
     };
   };
 
@@ -889,7 +923,10 @@ export function useTerminalInput({
 
     const clearSuggestion = () => {
       suggestionRef.current = null;
+      suggestionItemsRef.current = [];
+      selectedSuggestionIndexRef.current = 0;
       setSuggestionGhost(null);
+      setSuggestionList(null);
     };
 
     const cancelAiSuggestionRefresh = () => {
@@ -959,6 +996,56 @@ export function useTerminalInput({
         }
         return nextGhost;
       });
+      const items = suggestionItemsRef.current;
+      if (items.length >= 2) {
+        const wrapperWidth = wrapperRect.right - wrapperRect.left;
+        const wrapperHeight = wrapperRect.height;
+        const estimatedHeight = Math.min(items.length, SUGGESTION_LIST_LIMIT) * SUGGESTION_LIST_ROW_HEIGHT_PX
+          + SUGGESTION_LIST_FOOTER_HEIGHT_PX;
+        const cursorBottom = top + Math.max(1, cell.height);
+        const placement: "below" | "above" = (
+          cursorBottom + estimatedHeight + 4 > wrapperHeight && top - estimatedHeight - 4 >= 0
+        ) ? "above" : "below";
+        const listTop = placement === "below"
+          ? Math.max(0, cursorBottom + 4)
+          : Math.max(0, top - estimatedHeight - 4);
+        const listLeft = Math.max(4, Math.min(left, wrapperWidth - SUGGESTION_LIST_MIN_WIDTH_PX));
+        const listMaxWidth = Math.max(
+          SUGGESTION_LIST_MIN_WIDTH_PX,
+          Math.min(SUGGESTION_LIST_MAX_WIDTH_PX, wrapperWidth - listLeft - 8),
+        );
+        const nextList: TerminalSuggestionListState = {
+          items,
+          selectedIndex: Math.min(selectedSuggestionIndexRef.current, items.length - 1),
+          left: listLeft,
+          top: listTop,
+          placement,
+          maxWidth: listMaxWidth,
+          cellHeight: Math.max(1, cell.height),
+        };
+        setSuggestionList((current) => (
+          current
+          && current.selectedIndex === nextList.selectedIndex
+          && current.left === nextList.left
+          && current.top === nextList.top
+          && current.maxWidth === nextList.maxWidth
+          && current.cellHeight === nextList.cellHeight
+          && current.placement === nextList.placement
+          && current.items === nextList.items
+            ? current
+            : nextList
+        ));
+      } else {
+        setSuggestionList(null);
+      }
+    };
+
+    const applySuggestionItems = (items: TerminalInputSuggestion[]) => {
+      const merged = mergeTerminalInputSuggestions(items, { limit: SUGGESTION_LIST_LIMIT });
+      suggestionItemsRef.current = merged;
+      selectedSuggestionIndexRef.current = 0;
+      suggestionRef.current = merged[0] ?? null;
+      updateSuggestionGhostPosition();
     };
 
     const loadSuggestionContext = async (projectId: string | null) => {
@@ -1049,7 +1136,11 @@ export function useTerminalInput({
         && context.input === getInput()
         && result.suggestions.length > 0
       ) {
-        suggestionRef.current = result.suggestions[0];
+        const aiSuggestion = result.suggestions[0];
+        const remaining = suggestionItemsRef.current.filter((item) => item.command !== aiSuggestion.command);
+        suggestionItemsRef.current = [aiSuggestion, ...remaining].slice(0, SUGGESTION_LIST_LIMIT);
+        selectedSuggestionIndexRef.current = 0;
+        suggestionRef.current = aiSuggestion;
         updateSuggestionGhostPosition();
       }
       if (aiSuggestionQueuedRef.current && pendingAiSuggestionContextRef.current) {
@@ -1101,12 +1192,11 @@ export function useTerminalInput({
       }
 
       const context = buildSuggestionContext(input, session, history, templates);
-      const localSuggestions = getLocalTerminalInputSuggestions(context, { limit: 1 });
-      suggestionRef.current = localSuggestions[0] ?? null;
-      updateSuggestionGhostPosition();
+      const localSuggestions = getLocalTerminalInputSuggestions(context, { limit: SUGGESTION_LIST_LIMIT });
+      applySuggestionItems(localSuggestions);
       scheduleAiSuggestionRefresh(context, requestId);
 
-      void getTerminalPathInputSuggestions(context, { limit: 1 })
+      void getTerminalPathInputSuggestions(context, { limit: SUGGESTION_LIST_LIMIT })
         .then((pathSuggestions) => {
           if (
             !isCurrentAttachment()
@@ -1117,11 +1207,12 @@ export function useTerminalInput({
           ) {
             return;
           }
-          suggestionRef.current = mergeTerminalInputSuggestions(
-            [...localSuggestions, ...pathSuggestions],
-            { limit: 1 },
-          )[0] ?? null;
-          updateSuggestionGhostPosition();
+          applySuggestionItems(
+            mergeTerminalInputSuggestions(
+              [...localSuggestions, ...pathSuggestions],
+              { limit: SUGGESTION_LIST_LIMIT },
+            ),
+          );
         })
         .catch(() => {});
     };
@@ -1138,11 +1229,40 @@ export function useTerminalInput({
 
     const acceptSuggestion = (visibleSuffix?: string) => {
       const suggestion = suggestionRef.current;
+      const input = getInput();
+      const currentSuggestion = suggestion && suggestion.command.startsWith(input) ? suggestion : null;
       const settings = useSettingsStore.getState();
-      const suffix = suggestion?.suffix ?? visibleSuffix;
+      const suffix = currentSuggestion?.suffix ?? visibleSuffix;
       if (!settings.terminalInputSuggestionsEnabled || !suffix) return false;
       clearSuggestion();
       forwardSuggestionInput(suffix);
+      settings.recordTerminalInputSuggestionUsage({ accepted: true });
+      return true;
+    };
+
+    const moveSuggestionSelection = (delta: number) => {
+      const items = suggestionItemsRef.current;
+      if (items.length < 2) return false;
+      const count = items.length;
+      const nextIndex = (selectedSuggestionIndexRef.current + delta + count) % count;
+      if (nextIndex === selectedSuggestionIndexRef.current) return false;
+      selectedSuggestionIndexRef.current = nextIndex;
+      suggestionRef.current = items[nextIndex];
+      updateSuggestionGhostPosition();
+      return true;
+    };
+
+    const dismissSuggestionList = () => {
+      clearSuggestion();
+    };
+
+    const acceptSuggestionAt = (index: number) => {
+      const selected = suggestionItemsRef.current[index];
+      if (!selected?.suffix || !selected.command.startsWith(getInput())) return false;
+      const settings = useSettingsStore.getState();
+      if (!settings.terminalInputSuggestionsEnabled) return false;
+      clearSuggestion();
+      forwardSuggestionInput(selected.suffix);
       settings.recordTerminalInputSuggestionUsage({ accepted: true });
       return true;
     };
@@ -1152,6 +1272,9 @@ export function useTerminalInput({
     scheduleSuggestionRefreshRef.current = scheduleSuggestionRefresh;
     updateSuggestionGhostPositionRef.current = updateSuggestionGhostPosition;
     acceptSuggestionRef.current = acceptSuggestion;
+    moveSuggestionSelectionRef.current = moveSuggestionSelection;
+    dismissSuggestionListRef.current = dismissSuggestionList;
+    acceptSuggestionAtRef.current = acceptSuggestionAt;
 
     return () => {
       if (attachmentGenerationRef.current !== attachmentGeneration) return;
@@ -1167,6 +1290,9 @@ export function useTerminalInput({
       scheduleSuggestionRefreshRef.current = () => {};
       updateSuggestionGhostPositionRef.current = () => {};
       acceptSuggestionRef.current = () => false;
+      moveSuggestionSelectionRef.current = () => false;
+      dismissSuggestionListRef.current = () => {};
+      acceptSuggestionAtRef.current = () => false;
     };
   };
 
@@ -1475,6 +1601,9 @@ export function useTerminalInput({
     scheduleSuggestionRefresh: () => scheduleSuggestionRefreshRef.current(),
     updateSuggestionGhostPosition: () => updateSuggestionGhostPositionRef.current(),
     acceptSuggestion: (visibleSuffix) => acceptSuggestionRef.current(visibleSuffix),
+    moveSuggestionSelection: (delta) => moveSuggestionSelectionRef.current(delta),
+    dismissSuggestionList: () => dismissSuggestionListRef.current(),
+    acceptSuggestionAt: (index) => acceptSuggestionAtRef.current(index),
     onCommandSubmitted: (command) => {
       lastSubmittedCommandRef.current = command;
       suggestionContextCacheRef.current = null;

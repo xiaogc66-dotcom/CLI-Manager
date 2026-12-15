@@ -6,6 +6,8 @@ export interface MarkdownPreviewMessage {
   messageIndex: number;
   order: number;
   content: string;
+  /** 与正文同行的思考过程分块；没有时为空，单独成行的思考消息不作为回答。 */
+  reasoning?: string | null;
   timestamp: string | null;
 }
 

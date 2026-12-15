@@ -12,7 +12,20 @@ import { TreeNodeItem } from "./TreeNodeItem";
 import { NewGroupRow } from "./NewGroupRow";
 import { NodeAppearanceIcon } from "../api/NodeAppearanceIcon";
 import { resolveNodeAppearance } from "../api/nodeAppearance";
-import { useTreeActions, worktreeListCollapseId, type TreeActions } from "./TreeContext";
+import { useTreeActions, type TreeActions } from "./TreeContext";
+import {
+  filterTreeWithTasks,
+  flattenVisibleTree,
+  treeNodeKey,
+  worktreeListCollapseId,
+  type VisibleTreeNode,
+} from "../lib/sidebarTreeView";
+import {
+  SidebarTaskActionsProvider,
+  SidebarUnboundTaskList,
+  useSidebarTaskController,
+  useSidebarTasks,
+} from "../../terminal/api/SidebarTaskList";
 import { useI18n } from "../../../shared/i18n/index";
 import { toast } from "sonner";
 import { countProjectsInNode } from "../api/projectStore";
@@ -38,27 +51,10 @@ interface ProjectTreeProps {
   onExpandSidebar: () => void;
   projectFilter: ProjectListFilter;
   onClearProjectFilter?: () => void;
+  /** 点击侧边栏任务时激活对应终端。 */
+  onActivateSession?: (sessionId: string) => void | Promise<void>;
   suppressEmptyState?: boolean;
   embedded?: boolean;
-}
-
-interface VisibleTreeNode {
-  key: string;
-  kind: "all-terminals" | "group" | "project" | "worktree";
-  parentGroupKey: string | null;
-  groupId?: string;
-  groupName?: string;
-  projectId?: string;
-  worktreeId?: string;
-  isOpen?: boolean;
-  hasChildren?: boolean;
-  firstChildKey?: string | null;
-}
-
-function nodeKey(node: TNode): string {
-  if (node.type === "group") return `g:${node.group.id}`;
-  if (node.type === "worktree") return `wt:${node.worktree.id}`;
-  return `p:${node.project.id}`;
 }
 
 function isProjectSearchKey(key: string): boolean {
@@ -69,58 +65,6 @@ function preventSecondaryPointerFocus(event: ReactPointerEvent<HTMLElement>) {
   if (event.button !== 2) return;
   event.preventDefault();
   event.stopPropagation();
-}
-
-function matchesProjectQuery(project: Extract<TNode, { type: "project" }>["project"], normalizedQuery: string): boolean {
-  if (!normalizedQuery) return true;
-  const keywords = [project.name, project.path, project.remote_path, project.cli_tool]
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  return keywords.some((value) => value.includes(normalizedQuery));
-}
-
-function matchesGroupQuery(groupName: string, normalizedQuery: string): boolean {
-  return normalizedQuery.length > 0 && groupName.trim().toLowerCase().includes(normalizedQuery);
-}
-
-function filterTreeNodes(nodes: TNode[], query: string): TNode[] {
-  const normalizedQuery = query.trim().toLowerCase();
-  if (!normalizedQuery) return nodes;
-
-  const result: TNode[] = [];
-  for (const node of nodes) {
-    if (node.type === "project") {
-      if (matchesProjectQuery(node.project, normalizedQuery)) {
-        result.push(node);
-        continue;
-      }
-      const worktrees = (node.worktrees ?? []).filter((worktree) =>
-        worktree.name.toLowerCase().includes(normalizedQuery) || worktree.branch.toLowerCase().includes(normalizedQuery)
-      );
-      if (worktrees.length > 0) {
-        result.push({ ...node, worktrees });
-      }
-      continue;
-    }
-
-    if (node.type === "worktree") {
-      if (node.worktree.name.toLowerCase().includes(normalizedQuery) || node.worktree.branch.toLowerCase().includes(normalizedQuery)) {
-        result.push(node);
-      }
-      continue;
-    }
-
-    if (matchesGroupQuery(node.group.name, normalizedQuery)) {
-      result.push(node);
-      continue;
-    }
-
-    const children = filterTreeNodes(node.children, normalizedQuery);
-    if (children.length > 0) {
-      result.push({ ...node, children });
-    }
-  }
-  return result;
 }
 
 // 指针在节点行的中部 40% → 命中 into:groupId（进入该分组）
@@ -172,70 +116,6 @@ const treeCollisionDetection: CollisionDetection = (args) => {
   return [filtered[0]];
 };
 
-function flattenVisibleTree(
-  nodes: TNode[],
-  collapsedIds: Set<string>,
-  parentGroupKey: string | null = null,
-  out: VisibleTreeNode[] = []
-): VisibleTreeNode[] {
-  for (const node of nodes) {
-    if (node.type === "group") {
-      const currentKey = `g:${node.group.id}`;
-      const isOpen = !collapsedIds.has(node.group.id);
-      const firstChildKey = node.children.length > 0 ? nodeKey(node.children[0]) : null;
-      out.push({
-        key: currentKey,
-        kind: "group",
-        parentGroupKey,
-        groupId: node.group.id,
-        groupName: node.group.name,
-        isOpen,
-        hasChildren: node.children.length > 0,
-        firstChildKey,
-      });
-      if (isOpen) {
-        flattenVisibleTree(node.children, collapsedIds, currentKey, out);
-      }
-      continue;
-    }
-
-    if (node.type === "worktree") {
-      out.push({
-        key: `wt:${node.worktree.id}`,
-        kind: "worktree",
-        parentGroupKey,
-        projectId: node.project.id,
-        worktreeId: node.worktree.id,
-      });
-      continue;
-    }
-
-    const projectWorktrees = node.worktrees ?? [];
-    const isOpen = !collapsedIds.has(worktreeListCollapseId(node.project.id));
-    const firstChildKey = projectWorktrees.length > 0 ? `wt:${projectWorktrees[0].id}` : null;
-    out.push({
-      key: `p:${node.project.id}`,
-      kind: "project",
-      parentGroupKey,
-      projectId: node.project.id,
-      isOpen,
-      hasChildren: projectWorktrees.length > 0,
-      firstChildKey,
-    });
-    if (!isOpen) continue;
-    for (const worktree of projectWorktrees) {
-      out.push({
-        key: `wt:${worktree.id}`,
-        kind: "worktree",
-        parentGroupKey: `p:${node.project.id}`,
-        projectId: node.project.id,
-        worktreeId: worktree.id,
-      });
-    }
-  }
-  return out;
-}
-
 export function ProjectTree({
   tree,
   initialLoading,
@@ -253,11 +133,14 @@ export function ProjectTree({
   onExpandSidebar,
   projectFilter,
   onClearProjectFilter,
+  onActivateSession,
   suppressEmptyState = false,
   embedded = false,
 }: ProjectTreeProps) {
   const { t } = useI18n();
   const actions = useTreeActions();
+  const sidebarTasks = useSidebarTasks(Boolean(onActivateSession) && !collapsed && !embedded);
+  const { actions: sidebarTaskActions, promptDialog: sidebarTaskPromptDialog } = useSidebarTaskController(onActivateSession);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: DND_ACTIVATION_CONSTRAINT }));
   const [focusedNodeKey, setFocusedNodeKey] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -275,18 +158,33 @@ export function ProjectTree({
       : actions.pinnedProjects,
     [actions.getProjectTerminalCount, actions.pinnedProjects, projectFilter]
   );
-  const filteredTree = useMemo(
-    () => pinnedFilterActive ? [] : searchActive ? filterTreeNodes(tree, searchQuery) : tree,
-    [pinnedFilterActive, searchActive, searchQuery, tree]
+  const searchResult = useMemo(
+    () => searchActive ? filterTreeWithTasks(tree, searchQuery, sidebarTasks.byProject) : null,
+    [searchActive, searchQuery, sidebarTasks.byProject, tree]
   );
+  const filteredTree = useMemo(
+    () => pinnedFilterActive ? [] : searchResult ? searchResult.tree : tree,
+    [pinnedFilterActive, searchResult, tree]
+  );
+  const visibleTasksByProject = searchResult ? searchResult.tasksByProject : sidebarTasks.byProject;
+  const visibleUnboundTasks = useMemo(() => {
+    if (!sidebarTasks.enabled) return [];
+    if (!searchActive) return sidebarTasks.unbound;
+    const query = searchQuery.trim().toLowerCase();
+    return sidebarTasks.unbound.filter((item) => item.title.toLowerCase().includes(query));
+  }, [searchActive, searchQuery, sidebarTasks.enabled, sidebarTasks.unbound]);
   const visibleNodes = useMemo(
     () => {
-      const nodes = flattenVisibleTree(filteredTree, searchActive ? new Set<string>() : actions.collapsedIds);
+      const nodes = flattenVisibleTree(
+        filteredTree,
+        searchActive ? new Set<string>() : actions.collapsedIds,
+        visibleTasksByProject,
+      );
       return projectScopedTerminalViewEnabled && !pinnedFilterActive
         ? [{ key: "scope:all", kind: "all-terminals", parentGroupKey: null } satisfies VisibleTreeNode, ...nodes]
         : nodes;
     },
-    [actions.collapsedIds, filteredTree, pinnedFilterActive, projectScopedTerminalViewEnabled, searchActive]
+    [actions.collapsedIds, filteredTree, pinnedFilterActive, projectScopedTerminalViewEnabled, searchActive, visibleTasksByProject]
   );
   const visibleNodeIndex = useMemo(() => {
     const map = new Map<string, number>();
@@ -542,6 +440,10 @@ export function ProjectTree({
         onSelectAllTerminalScope();
         return;
       }
+      if (current.kind === "task" && current.taskSessionId) {
+        sidebarTaskActions.activate(current.taskSessionId);
+        return;
+      }
       if (current.kind === "group" && current.groupId) {
         actions.onSelectGroupScope(current.groupId);
         if (!forceExpanded) actions.toggleCollapsed(current.groupId);
@@ -582,6 +484,10 @@ export function ProjectTree({
         onSelectAllTerminalScope();
         return;
       }
+      if (current.kind === "task" && current.taskSessionId) {
+        sidebarTaskActions.activate(current.taskSessionId);
+        return;
+      }
       if (current.kind === "project" && current.projectId) {
         const projectNode = projectById.get(current.projectId);
         if (projectNode?.type === "project") {
@@ -615,6 +521,7 @@ export function ProjectTree({
     onSelectAllTerminalScope,
     openSearch,
     projectById,
+    sidebarTaskActions,
     worktreeById,
     searchActive,
     searchOpen,
@@ -714,7 +621,9 @@ export function ProjectTree({
   }
 
   return (
+    <SidebarTaskActionsProvider actions={sidebarTaskActions}>
     <div className={`${embedded ? "" : "flex h-full flex-col overflow-hidden"} overflow-x-hidden ${density === "compact" ? "px-1 pb-1.5 pt-0.5" : "px-1.5 pb-2 pt-1"}`}>
+      {sidebarTaskPromptDialog}
       {/* 置顶区：独立滚动容器，上限占可用高度 30%，超出部分在此区域内滚动。 */}
       {splitPinnedRegion && <div className="ui-autohide-scroll ui-sidebar-pinned-scroll">{pinnedSection}</div>}
       {splitPinnedRegion && <div className="ui-sidebar-region-divider" role="separator" />}
@@ -838,7 +747,7 @@ export function ProjectTree({
               )}
               {filteredTree.map((node) => (
                 <TreeNodeItem
-                  key={nodeKey(node)}
+                  key={treeNodeKey(node)}
                   node={node}
                   depth={0}
                   density={density}
@@ -846,6 +755,7 @@ export function ProjectTree({
                   onFocusNode={setFocusedNodeKey}
                   forceExpanded={searchActive}
                   sortableEnabled={!searchActive && projectFilter === "all"}
+                  tasksByProject={visibleTasksByProject}
                 />
               ))}
             </div>
@@ -856,7 +766,11 @@ export function ProjectTree({
         </DndContext>
         )}
 
-        {searchActive && filteredTree.length === 0 && (
+        {!pinnedFilterActive && visibleUnboundTasks.length > 0 && (
+          <SidebarUnboundTaskList items={visibleUnboundTasks} compact={density === "compact"} />
+        )}
+
+        {searchActive && filteredTree.length === 0 && visibleUnboundTasks.length === 0 && (
           <EmptyState
             icon={<Terminal size={40} strokeWidth={1} />}
             title={t("sidebar.tree.searchEmptyTitle")}
@@ -895,6 +809,7 @@ export function ProjectTree({
         )}
       </div>
     </div>
+    </SidebarTaskActionsProvider>
   );
 }
 

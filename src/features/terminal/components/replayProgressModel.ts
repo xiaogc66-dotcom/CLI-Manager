@@ -7,6 +7,7 @@ import type {
 } from "../../../shared/types/index";
 import type { ReplayEvent, ReplayEventStatus } from "../api/replayStore";
 import { splitPromptContext } from "../../../shared/lib/promptContext";
+import { historyMessageTextContent } from "../../history/api/historyMessageContent";
 
 export type ReplayProgressStatus = ReplayEventStatus | "incomplete";
 export type ReplayProgressStepKind =
@@ -540,7 +541,13 @@ function buildTurns(events: ReplayEvent[], historyDetail: HistorySessionDetail |
     const replayPrompt = replay?.event;
     const info = historyTurn?.info ?? replay?.info ?? cleanUserPromptText(events[0]?.detail ?? events[0]?.title);
     const assistantMessages = historyTurn?.assistants ?? [];
-    const lastAssistant = assistantMessages[assistantMessages.length - 1]?.content ?? historyTurn?.localOutput ?? null;
+    // 只把带正文 text 分块的助手消息当作回复，避免单独成行的思考过程或工具调用被当成 AI 回复。
+    const answerAssistant = [...assistantMessages]
+      .reverse()
+      .find((message) => historyMessageTextContent(message).length > 0) ?? null;
+    const lastAssistant = answerAssistant
+      ? historyMessageTextContent(answerAssistant)
+      : (historyTurn?.localOutput ?? null);
     turns.push({
       id: replayPrompt ? `turn-${replayPrompt.eventIndex}` : `turn-history-${index}`,
       messageIndex: historyTurn?.messageIndex ?? null,

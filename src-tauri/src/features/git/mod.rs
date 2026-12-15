@@ -1,5 +1,6 @@
 mod status;
 use status::{git_get_changes_native, git_get_changes_wsl};
+pub mod summary;
 mod wsl;
 use wsl::{
     build_wsl_git_command_args, effective_git_project_path, is_not_git_repository_output,
@@ -1345,71 +1346,7 @@ pub async fn git_branch_status(project_path: String) -> Result<GitBranchStatus, 
             return Err("path_not_found".to_string());
         }
         let repo = open_git_repo(path).map_err(|e| format!("open_repo_failed: {e}"))?;
-
-        // 进行中的操作需要在 detached 早返回前计算。git2 对 cherry-pick/revert
-        // 没有单独的 RepositoryState，按 git-dir 标记补齐这两种状态。
-        let pending_op = pending_git_operation(&repo);
-
-        let empty = GitBranchStatus {
-            branch: None,
-            upstream: None,
-            ahead: 0,
-            behind: 0,
-            has_upstream: false,
-            detached: false,
-            pending_op: pending_op.clone(),
-        };
-
-        // HEAD 不存在 → unborn 分支（尚无提交）。
-        let head = match repo.head() {
-            Ok(h) => h,
-            Err(_) => return Ok(empty),
-        };
-
-        let detached = repo.head_detached().unwrap_or(false);
-        let branch = head.shorthand().map(|s| s.to_string());
-        let local_oid = head.target();
-
-        if detached {
-            return Ok(GitBranchStatus {
-                branch: None,
-                detached: true,
-                ..empty
-            });
-        }
-
-        // 查 upstream 与 ahead/behind。
-        let mut upstream = None;
-        let mut ahead = 0usize;
-        let mut behind = 0usize;
-        let mut has_upstream = false;
-
-        if let Some(shorthand) = head.shorthand() {
-            if let Ok(local_branch) = repo.find_branch(shorthand, git2::BranchType::Local) {
-                if let Ok(up) = local_branch.upstream() {
-                    has_upstream = true;
-                    if let Ok(Some(name)) = up.name() {
-                        upstream = Some(name.to_string());
-                    }
-                    if let (Some(local), Some(up_oid)) = (local_oid, up.get().target()) {
-                        if let Ok((a, b)) = repo.graph_ahead_behind(local, up_oid) {
-                            ahead = a;
-                            behind = b;
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(GitBranchStatus {
-            branch,
-            upstream,
-            ahead,
-            behind,
-            has_upstream,
-            detached: false,
-            pending_op,
-        })
+        Ok(summary::branch_status_for_repo(&repo))
     })
     .await
     .map_err(|e| format!("task_failed: {e}"))?
