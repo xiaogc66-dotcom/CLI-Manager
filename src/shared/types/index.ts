@@ -417,8 +417,8 @@ export type TreeNode =
 
 export type TerminalSessionKind = "pty" | "subagent-transcript" | "file-editor" | "synced-history" | "worktree-conflict";
 
-/** 终端标签标题来源：prompt=首个用户 prompt 自动命名；custom=用户手动重命名；缺省为创建时的默认标题。 */
-export type TerminalSessionTitleSource = "prompt" | "custom";
+/** 终端标签标题来源：prompt=首条 prompt 本地综合命名；smart=智能命名模型生成；custom=用户手动重命名；缺省为创建时的默认标题。 */
+export type TerminalSessionTitleSource = "prompt" | "smart" | "custom";
 
 export interface NativeProviderLaunchSnapshot {
   appType: "claude" | "codex" | "grokbuild";

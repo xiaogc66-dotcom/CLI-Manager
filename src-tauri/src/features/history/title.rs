@@ -1548,6 +1548,58 @@ pub(crate) async fn history_title_generate(
     .map_err(|error| format!("history_title_task_failed: {error}"))?
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TerminalTitleGenerateRequest {
+    text: String,
+}
+
+#[tauri::command]
+// 用同一份智能命名配置为终端标签的首条 prompt 生成标题，仅返回文本不写历史数据库。
+pub(crate) async fn terminal_title_generate(
+    request: TerminalTitleGenerateRequest,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::block_on(terminal_title_generate_async(request))
+    })
+    .await
+    .map_err(|error| format!("terminal_title_task_failed: {error}"))?
+}
+
+// 读取持久化的智能命名设置并按已选 Provider 生成标题；未开启或未选模型时拒绝。
+async fn terminal_title_generate_async(
+    request: TerminalTitleGenerateRequest,
+) -> Result<String, String> {
+    let candidate = validate_text(&request.text, MAX_INPUT_BYTES, "terminal_title_text_invalid")?;
+    let selection = settings_selection().ok_or_else(|| "terminal_title_auto_disabled".to_string())?;
+    if !selection.enabled {
+        return Err("terminal_title_auto_disabled".to_string());
+    }
+    let app_type = selection
+        .app_type
+        .clone()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "terminal_title_provider_not_selected".to_string())?;
+    let provider_id = selection
+        .provider_id
+        .clone()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "terminal_title_provider_not_selected".to_string())?;
+    let model_id = selection
+        .model_id
+        .clone()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "terminal_title_provider_not_selected".to_string())?;
+    if !valid_app_type(&app_type) {
+        return Err("terminal_title_provider_invalid".to_string());
+    }
+    let runtime = load_provider_runtime(&app_type, &provider_id, &model_id).await?;
+    request_title(&runtime, effective_prompt(Some(&selection)), candidate.trim()).await
+}
+
 // 校验并预留请求，加载供应商、生成标题并按版本持久化结果。
 async fn history_title_generate_async(
     request: HistoryTitleGenerateRequest,

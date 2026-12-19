@@ -25,7 +25,8 @@ import {
   type TabStatusSources, type SubagentTranscriptSubscribeResult, type PtyStatusPayload, type CliHookPayload,
 } from "../types/terminalStoreTypes";
 import { buildWorkspanMirror, persistWorkspanState, isPersistableSession } from "../lib/terminalStoreLayout";
-import { buildPromptSessionTitle, uniquifySessionTitle } from "../api/sessionAutoTitle";
+import { buildPromptSessionTitle, buildSmartTitleInput, uniquifySessionTitle } from "../api/sessionAutoTitle";
+import { generateTerminalSmartTitle, isTerminalSmartTitleConfigured } from "../api/terminalSmartTitle";
 import {
   hasCodexTerminalEvent, trimOptional, inferWslDistroFromCwd, resolveHookWslDistroName,
   isSameTranscriptPath, hashString, buildSubagentTitle, resolveSubagentTranscriptSource,
@@ -84,6 +85,39 @@ export function createTerminalRuntime(
   }
 
   let saveActiveIdTimer: ReturnType<typeof setTimeout> | null = null;
+  const smartTitleRequests = new Map<string, number>();
+  let smartTitleRequestSeq = 0;
+
+  /** 本地提炼标签后，若开启历史会话智能命名则异步用模型综合生成更精炼的标题。 */
+  function scheduleSmartSessionTitle(tabId: string, message: string | null | undefined) {
+    if (!isTerminalSmartTitleConfigured()) return;
+    const input = buildSmartTitleInput(message);
+    if (!input) return;
+    const token = ++smartTitleRequestSeq;
+    smartTitleRequests.set(tabId, token);
+    void generateTerminalSmartTitle(input).then((smartTitle) => {
+      if (smartTitleRequests.get(tabId) !== token) return;
+      smartTitleRequests.delete(tabId);
+      if (!smartTitle) return;
+      const current = get();
+      const target = current.sessions.find((session) => session.id === tabId);
+      if (!target || target.titleSource !== "prompt") return;
+      const title = uniquifySessionTitle(
+        current.sessions.filter((session) => session.id !== tabId).map((session) => session.title),
+        smartTitle,
+      );
+      const sessions = current.sessions.map((session) => (
+        session.id === tabId ? { ...session, title, titleSource: "smart" as const } : session
+      ));
+      set({ sessions });
+      void queueSshSessionPersistence(sessions).catch((error) => {
+        logWarn("Failed to persist smart session title", { sessionId: tabId, error });
+      });
+    }).catch((error) => {
+      if (smartTitleRequests.get(tabId) === token) smartTitleRequests.delete(tabId);
+      logWarn("Failed to generate smart session title", { sessionId: tabId, error });
+    });
+  }
 
   /** 首个用户 prompt 到达时给仍是默认标题的终端自动命名（类 Codex 会话标题）。 */
   function applyPromptAutoTitle(tabId: string, message: string | null | undefined) {
@@ -103,6 +137,7 @@ export function createTerminalRuntime(
     void queueSshSessionPersistence(sessions).catch((error) => {
       logWarn("Failed to persist auto session title", { sessionId: tabId, error });
     });
+    scheduleSmartSessionTitle(tabId, message);
   }
 
   let paneIdSeq = 0;

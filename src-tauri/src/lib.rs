@@ -835,6 +835,7 @@ pub fn run() {
             commands::history::history_get_stats,
             commands::history_title::history_title_list_providers,
             commands::history_title::history_title_generate,
+            commands::history_title::terminal_title_generate,
             commands::history_title::history_title_clear,
             commands::history_title::history_title_cancel,
             commands::history::request_logs::history_sync_request_logs,

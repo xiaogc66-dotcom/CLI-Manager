@@ -435,7 +435,7 @@ export const zh = {
   "historySources.backup.conflict.backupMissing": "备份文件已不存在",
   "historySources.backup.conflict.originalMissing": "原历史文件已不存在，无法自动恢复到原位置",
   "historySources.smartTitle.title": "历史会话智能命名",
-  "historySources.smartTitle.description": "使用已配置的 Native Provider 将首条真实用户正文发送给所选模型生成标题，可能产生费用；工具、思考和系统上下文不会发送。结果仅保存在本机 CLI-Manager 数据库，不会写入第三方历史文件。",
+  "historySources.smartTitle.description": "使用已配置的 Native Provider 将首条真实用户正文发送给所选模型生成标题（开启后终端标签的首次自动命名也会用该模型综合生成），可能产生费用；工具、思考和系统上下文不会发送。历史会话标题仅保存在本机 CLI-Manager 数据库，不会写入第三方历史文件。",
   "historySources.smartTitle.enabled": "自动生成新会话标题",
   "historySources.smartTitle.provider": "Native Provider",
   "historySources.smartTitle.providerPlaceholder": "选择 Provider 与模型",

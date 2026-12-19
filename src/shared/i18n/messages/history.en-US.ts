@@ -437,7 +437,7 @@ export const en: Record<keyof typeof zh, string> = {
   "historySources.backup.conflict.backupMissing": "The backup file no longer exists.",
   "historySources.backup.conflict.originalMissing": "The original history file no longer exists, so it cannot be restored automatically.",
   "historySources.smartTitle.title": "Smart History Session Naming",
-  "historySources.smartTitle.description": "Send the first real user message to the selected Native Provider to title new sessions; charges may apply. Tools, reasoning, and system context are not sent. Results stay in the local CLI-Manager database and are never written to third-party history files.",
+  "historySources.smartTitle.description": "Send the first real user message to the selected Native Provider to title new sessions (when enabled, the same model also refines first-prompt terminal tab titles); charges may apply. Tools, reasoning, and system context are not sent. History titles stay in the local CLI-Manager database and are never written to third-party history files.",
   "historySources.smartTitle.enabled": "Automatically title new sessions",
   "historySources.smartTitle.provider": "Native Provider",
   "historySources.smartTitle.providerPlaceholder": "Choose a provider and model",
